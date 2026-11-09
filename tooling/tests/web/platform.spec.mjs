@@ -278,6 +278,8 @@ test("perfil, calendário, avisos, menu e reinício preservam os fluxos originai
   await page.getByRole("link", { name: /Meus dados Dados pessoais/ }).click();
   await page.getByLabel("Cidade (opcional)").fill("São José dos Campos");
   await page.getByRole("button", { name: "Salvar meus dados" }).click();
+  // Recarregar antes da resposta cancela o PUT (máquinas lentas, como a do CI): esperar a confirmação da tela.
+  await expect(page.getByText("Dados pessoais atualizados.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Cidade (opcional)")).toHaveValue(
     "São José dos Campos",
