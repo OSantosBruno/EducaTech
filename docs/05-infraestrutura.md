@@ -38,7 +38,7 @@ Serviços podem ser substituídos por equivalentes de outro provedor. App Servic
 
 ## CI/CD
 
-`.github/workflows/ci.yml` já define a integração contínua: restore/build .NET, testes da fila, PostgreSQL real, testes de API/navegador, validação TypeScript, exportação Android e build da imagem. O runner não recebe segredos de produção. A pipeline usa uma base temporária de teste e não executa migrações em contas externas.
+`.github/workflows/ci.yml` já define a integração contínua: restore/build .NET, testes da fila, PostgreSQL real, testes de API/navegador, validação TypeScript, exportação Android e build da imagem. O runner não recebe segredos de produção. A pipeline usa uma base temporária de teste e não executa migrações em contas externas. A máquina do CI é fixada em `ubuntu-24.04`: o `ubuntu-latest` passou a ser o Ubuntu 26.04, que o Playwright 1.58 ainda não suporta (a instalação do Chromium falha). Atualizar a versão do runner só junto com a do Playwright.
 
 O trecho de entrega contínua deve ser conectado ao ambiente escolhido pelo grupo:
 
