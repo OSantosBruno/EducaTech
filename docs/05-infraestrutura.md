@@ -4,6 +4,8 @@
 
 O repositório fornece `infra/docker/Dockerfile` de múltiplos estágios, `infra/docker/compose.yaml` com banco persistente, `infra/postgres/init.sh` para a conta SQL de execução e pipeline de validação em `.github/workflows/ci.yml`. O contexto de build é a raiz do repositório; a exclusão de arquivos está em `infra/docker/Dockerfile.dockerignore`. Para build manual, execute `docker build -f infra/docker/Dockerfile -t educatech:local .`. O plano abaixo cobre a etapa 8 do manual. Nenhum recurso de nuvem foi criado e nenhum código foi publicado nesta tarefa.
 
+Para produção existe `infra/docker/compose.production.yaml`, usado junto com o `compose.yaml`: coloca a API em `Production` (Swagger desligado, HSTS, redirecionamento para HTTPS, cookie `Secure`) e exige `PUBLIC_HOST` (domínio público, também usado nos links dos e-mails) e `REVERSE_PROXY_IP` (IP do proxy reverso visto pelo container, o único autorizado a informar `X-Forwarded-For`/`Proto`). O `compose.yaml` sozinho continua sendo o da demonstração local. O arquivo não foi executado neste PC (sem Docker instalado).
+
 O manual chama nuvem e DevOps de diferenciais nos objetivos específicos, mas exige expressamente um plano para arquitetura, serviços, containers, CI/CD, monitoramento, escalabilidade e segurança. Esses itens são tratados como parte obrigatória da documentação; não se afirma que uma implantação em conta de nuvem foi realizada.
 
 ## Topologia proposta
@@ -36,7 +38,7 @@ Serviços podem ser substituídos por equivalentes de outro provedor. App Servic
 
 ## CI/CD
 
-`.github/workflows/ci.yml` já define a integração contínua: restore/build .NET, testes da fila, PostgreSQL real, testes de API/navegador, validação TypeScript, exportação Android e build da imagem. O runner não recebe segredos de produção. A pipeline usa uma base temporária de teste e não executa migrações em contas externas.
+`.github/workflows/ci.yml` já define a integração contínua: restore/build .NET, testes da fila, PostgreSQL real, testes de API/navegador, validação TypeScript, exportação Android e build da imagem. O runner não recebe segredos de produção. A pipeline usa uma base temporária de teste e não executa migrações em contas externas. A máquina do CI é fixada em `ubuntu-24.04`: o `ubuntu-latest` passou a ser o Ubuntu 26.04, que o Playwright 1.58 ainda não suporta (a instalação do Chromium falha). Atualizar a versão do runner só junto com a do Playwright.
 
 O trecho de entrega contínua deve ser conectado ao ambiente escolhido pelo grupo:
 

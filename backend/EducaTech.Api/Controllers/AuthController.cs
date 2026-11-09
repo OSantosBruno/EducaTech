@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace EducaTech.Api.Controllers;
 
 [ApiController, Route("api/v1/auth")]
-public sealed class AuthController(AuthService service, IUserRepository users, IWebHostEnvironment environment) : ControllerBase
+public sealed class AuthController(AuthService service, AccountDeletionService deletion, IUserRepository users, IWebHostEnvironment environment, ILogger<AuthController> logger) : ControllerBase
 {
     private const string CookieName = "educatech.refresh";
     private string Client()
@@ -36,10 +36,35 @@ public sealed class AuthController(AuthService service, IUserRepository users, I
         return new(session.AccessToken, client == "native" ? session.RefreshToken : null, session.ExpiresAt, session.User);
     }
 
+    // Toda conta nova precisa confirmar o e-mail: o cadastro nunca abre sessão.
     [HttpPost("register"), AllowAnonymous, EnableRateLimiting("auth")]
-    public async Task<ActionResult<SessionDto>> Register(RegisterRequest input, CancellationToken ct)
+    [ProducesResponseType<PendingRegistrationDto>(202)]
+    public async Task<IActionResult> Register(RegisterRequest input, CancellationToken ct)
     {
-        var client = Client(); return StatusCode(201, Result(await service.Register(input, ct), client));
+        Client();
+        await service.Register(input, ct);
+        return StatusCode(202, new PendingRegistrationDto(true, AuthService.RegisteredMessage));
+    }
+    [HttpPost("confirm-email"), AllowAnonymous, EnableRateLimiting("auth")]
+    public async Task<IActionResult> ConfirmEmail(ConfirmEmailRequest input, CancellationToken ct)
+    {
+        Client(); await service.ConfirmEmail(input, ct); return NoContent();
+    }
+    // Respostas idênticas para e-mail existente ou não, para não revelar quem tem conta.
+    [HttpPost("confirm-email/resend"), AllowAnonymous, EnableRateLimiting("auth")]
+    public async Task<IActionResult> ResendConfirmation(EmailRequest input, CancellationToken ct)
+    {
+        Client(); await service.ResendConfirmation(input, ct); return Accepted();
+    }
+    [HttpPost("password-reset"), AllowAnonymous, EnableRateLimiting("auth")]
+    public async Task<IActionResult> PasswordReset(EmailRequest input, CancellationToken ct)
+    {
+        Client(); await service.RequestPasswordReset(input, ct); return Accepted();
+    }
+    [HttpPost("password-reset/confirm"), AllowAnonymous, EnableRateLimiting("auth")]
+    public async Task<IActionResult> PasswordResetConfirm(PasswordResetConfirmRequest input, CancellationToken ct)
+    {
+        Client(); await service.ResetPassword(input, ct); return NoContent();
     }
     [HttpPost("login"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<ActionResult<SessionDto>> Login(LoginRequest input, CancellationToken ct)
@@ -55,9 +80,23 @@ public sealed class AuthController(AuthService service, IUserRepository users, I
     public async Task<IActionResult> Logout(RefreshRequest? input, CancellationToken ct)
     {
         var client = Client(); await service.Logout(RefreshToken(input, client), ct);
-        Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/api/v1/auth", Secure = !environment.IsDevelopment() || Request.IsHttps, SameSite = SameSiteMode.Strict });
+        DeleteRefreshCookie();
         return NoContent();
     }
+    // LGPD: o titular exclui a própria conta (anonimização imediata), confirmando com a senha.
+    // Fica em /auth para exigir o cabeçalho do cliente e a mesma origem, e para apagar o cookie de sessão.
+    [HttpPost("delete-account"), Authorize, EnableRateLimiting("auth")]
+    public async Task<IActionResult> DeleteAccount(DeleteAccountRequest input, CancellationToken ct)
+    {
+        Client();
+        var user = Guid.Parse(User.FindFirstValue("sub")!);
+        await deletion.DeleteOwn(user, input, ct);
+        DeleteRefreshCookie();
+        logger.LogInformation("Conta {UserId} excluída (anonimizada) pelo próprio titular", user);
+        return NoContent();
+    }
+    private void DeleteRefreshCookie() =>
+        Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/api/v1/auth", Secure = !environment.IsDevelopment() || Request.IsHttps, SameSite = SameSiteMode.Strict });
     [HttpGet("me"), Authorize]
     public async Task<ActionResult<UserDto>> Me(CancellationToken ct)
     {

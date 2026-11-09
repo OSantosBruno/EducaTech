@@ -5,6 +5,7 @@ using System.Text;
 using EducaTech.Application;
 using EducaTech.Domain;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -41,5 +42,6 @@ public sealed class TokenService(IOptions<JwtSettings> settings) : ITokenService
         return new(new JwtSecurityTokenHandler().WriteToken(token), expires);
     }
     public string NewRefreshToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-    public string HashRefreshToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    public string NewOneTimeToken() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    public string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

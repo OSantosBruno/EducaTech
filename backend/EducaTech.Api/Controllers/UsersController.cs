@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EducaTech.Api.Controllers;
 
 [ApiController, Route("api/v1/users"), Authorize(Policy = "Admin")]
-public sealed class UsersController(IUserRepository users) : ControllerBase
+public sealed class UsersController(IUserRepository users, AccountDeletionService deletion, ILogger<UsersController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<UserDto>>> List([FromQuery] int page = 1, CancellationToken ct = default)
@@ -20,6 +20,15 @@ public sealed class UsersController(IUserRepository users) : ControllerBase
     {
         if (!Enum.TryParse<UserRole>(input.Role, out var role) || !Enum.IsDefined(role)) throw new BusinessException("Perfil inválido.");
         await users.SetAccess(Guid.Parse(User.FindFirstValue("sub")!), id, role, input.Active, ct);
+        return NoContent();
+    }
+    // LGPD: exclusão a pedido do titular, feita pela administração (anonimização imediata).
+    [HttpPost("{id:guid}/anonymize")]
+    public async Task<IActionResult> Anonymize(Guid id, CancellationToken ct)
+    {
+        var actor = Guid.Parse(User.FindFirstValue("sub")!);
+        await deletion.DeleteByAdmin(actor, id, ct);
+        logger.LogInformation("Conta {UserId} excluída (anonimizada) pelo administrador {ActorId}", id, actor);
         return NoContent();
     }
 }

@@ -1,8 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import { api } from "./api";
-import { enqueue, acknowledge } from "./sync-core.mjs";
-import type { Operation, SyncResult } from "./types";
+import { enqueue, acknowledge, refusedUndos } from "./sync-core.mjs";
+import type {
+  Operation,
+  OperationKind,
+  SyncOutcome,
+  SyncResult,
+} from "./types";
 
 const key = (user: string, name: string) => `educatech.v1.${user}.${name}`;
 let storageLock: Promise<unknown> = Promise.resolve();
@@ -28,6 +33,11 @@ export async function cached<T>(
     return { data: JSON.parse(stored) as T, offline: true };
   }
 }
+// Leitura direta do cache, usada quando a tela precisa montar dados offline a partir de outra lista.
+export async function readCached<T>(user: string, name: string) {
+  const stored = await AsyncStorage.getItem(key(user, name));
+  return stored ? (JSON.parse(stored) as T) : null;
+}
 export async function pending(user: string): Promise<Operation[]> {
   return JSON.parse(
     (await AsyncStorage.getItem(key(user, "queue"))) || "[]",
@@ -37,6 +47,7 @@ export async function queueLesson(
   user: string,
   lessonId: string,
   learningCycle = 1,
+  kind: OperationKind = "complete",
 ) {
   return exclusive(async () => {
     const queue = await pending(user);
@@ -49,13 +60,14 @@ export async function queueLesson(
           operationId: Crypto.randomUUID(),
           lessonId,
           learningCycle,
+          kind,
         }),
       ),
     );
   });
 }
-const inFlight = new Map<string, Promise<SyncResult | null>>();
-export function sync(user: string): Promise<SyncResult | null> {
+const inFlight = new Map<string, Promise<SyncOutcome | null>>();
+export function sync(user: string): Promise<SyncOutcome | null> {
   if (!inFlight.has(user))
     inFlight.set(
       user,
@@ -65,7 +77,7 @@ export function sync(user: string): Promise<SyncResult | null> {
         const result = await api<SyncResult>("/sync", "POST", {
           operations: batch,
         });
-        await exclusive(async () => {
+        const refused = await exclusive(async () => {
           const latest = await pending(user);
           await AsyncStorage.setItem(
             key(user, "queue"),
@@ -75,8 +87,9 @@ export function sync(user: string): Promise<SyncResult | null> {
             key(user, "enrollments"),
             JSON.stringify(result.enrollments),
           );
+          return refusedUndos(latest, result.results);
         });
-        return result;
+        return { result, refusedUndos: refused };
       })().finally(() => {
         inFlight.delete(user);
       }),

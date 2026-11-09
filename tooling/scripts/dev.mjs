@@ -93,6 +93,11 @@ try {
     Bootstrap__Email: settings.adminEmail,
     Bootstrap__Password: settings.adminPassword,
     Jwt__Key: settings.jwtKey,
+    // Sem SMTP configurado (ex.: Mailpit em Email__SmtpHost), os e-mails viram arquivos .eml em .local/mail.
+    Email__PickupDirectory: process.env.Email__SmtpHost
+      ? ""
+      : process.env.Email__PickupDirectory || resolve(".local/mail"),
+    Email__PublicUrl: process.env.Email__PublicUrl || `http://localhost:${apiPort}`,
   };
   await command("dotnet", [dll, "--migrate", "--bootstrap"], { cwd, env });
   const role = await client.query(

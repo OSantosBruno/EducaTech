@@ -16,12 +16,14 @@ public sealed class ErrorMiddleware(RequestDelegate next, ILogger<ErrorMiddlewar
             if (status >= 500) logger.LogError(ex, "Falha ao processar {TraceId}", context.TraceIdentifier);
             if (context.Response.HasStarted) throw;
             context.Response.StatusCode = status;
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            var problem = new ProblemDetails
             {
                 Status = status,
                 Title = status < 500 ? ex.Message : "Serviço indisponível. Tente novamente.",
                 Extensions = { ["traceId"] = context.TraceIdentifier }
-            }, options: (System.Text.Json.JsonSerializerOptions?)null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
+            };
+            if (ex is BusinessException { Code: { } code }) problem.Extensions["code"] = code;
+            await context.Response.WriteAsJsonAsync(problem, options: (System.Text.Json.JsonSerializerOptions?)null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
         }
     }
 }

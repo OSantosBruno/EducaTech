@@ -1,99 +1,152 @@
-# EducaTech SAAI — PIM IV
+# EducaTech SAAI
 
-Sistema de Avaliação e Aprendizado Integrado da empresa fictícia EducaTech Solutions, em continuidade ao PIM III de ADS/UNIP. O protótipo foi evoluído para uma aplicação com API .NET, PostgreSQL, Web e aplicativo Mobile.
+Sistema de Avaliação e Aprendizado Integrado desenvolvido como projeto acadêmico para o **PIM IV - Projeto Integrado Multidisciplinar** do curso de **Análise e Desenvolvimento de Sistemas - UNIP**, em continuação ao PIM III.
 
-## O que está implementado
+O EducaTech é uma plataforma de ensino da empresa fictícia EducaTech Solutions, com versão Web e aplicativo integrados à mesma API, reunindo disciplinas, avaliações, desempenho, comunicação e gestão acadêmica em um único ambiente.
 
-- Backend C#/.NET 8 em Domain, Application, Infrastructure e API, com orientação a objetos e injeção de dependência.
-- PostgreSQL 16+: modelo normalizado, MER/lógico/físico, procedures transacionais, triggers de integridade/auditoria, índices e histórico protegido.
-- JWT, rotação de refresh token, hash de senha, quatro perfis (Aluno, Professor, Coordenador, Administrador) e revogação de acesso.
-- Web responsivo com identidade visual recuperada do original, perfil e dados pessoais, disciplinas, matrículas, atividades sequenciais, avaliações cronometradas, notas/frequência, certificados, calendário e avisos.
-- Gestão de conteúdo/usuários, atribuição de professores, edição/arquivamento de atividades e relatórios CSV, com permissões por disciplina.
-- Mobile React Native/Expo com sessão no SecureStore, cache por usuário e fila persistente de conclusões com sincronização idempotente.
-- OpenAPI/Swagger, testes com PostgreSQL real e navegador, Docker/Compose, CI e plano de nuvem/DevOps.
+---
 
-## Executar rapidamente nesta máquina
+## 1. Sobre o Projeto
 
-Pré-requisitos: SDK .NET 8 e Node.js 24. Este caminho usa PostgreSQL local ao projeto, sem exigir Docker ou instalar serviço de banco no Windows.
+O protótipo do PIM III foi evoluído para uma aplicação completa: API em .NET, banco PostgreSQL com procedures e triggers, interface Web responsiva e aplicativo Mobile. Alunos estudam por uma trilha de atividades, fazem avaliações com correção no servidor e acompanham notas, frequência e certificados; professores, coordenadores e administradores gerenciam conteúdo, turmas e indicadores.
 
-```powershell
-npm.cmd --prefix tooling ci
-npm.cmd --prefix tooling run dev
+O sistema foi pensado para unir aprendizado, desempenho, acessibilidade e privacidade (LGPD), funcionando localmente, sem depender de internet, durante a apresentação.
+
+---
+
+## 2. Objetivos da Plataforma
+
+- Centralizar disciplinas e conteúdos educacionais em um único ambiente, na Web e no celular
+- Aplicar avaliações online com sorteio de questões, tempo limite e correção comentada
+- Acompanhar progresso, notas e frequência de cada aluno
+- Apoiar a equipe com indicadores de risco de abandono ou reprovação
+- Proteger os dados pessoais, com exportação e exclusão da conta pelo próprio usuário
+- Entregar uma navegação simples, acessível e inclusiva
+
+---
+
+## 3. Recursos Principais
+
+### Ambiente de Aprendizagem
+
+- Catálogo de disciplinas com capa (cor e ícone) por área
+- Trilha de atividades: cada atividade concluída libera a próxima
+- Modo foco na atividade, com progresso da disciplina e "Concluir e ir para a próxima"
+- Busca rápida (Ctrl+K) por disciplinas, atividades e tópicos do fórum
+
+### Sistema de Avaliações
+
+- Questões sorteadas por aluno e alternativas embaralhadas
+- Mapa de questões, navegação entre elas e cronômetro
+- Nota calculada no banco, com 3 tentativas por padrão (o professor ajusta de 1 a 20); vale a maior nota
+- Correção comentada depois do envio e banco de questões com versões
+
+### Dashboard do Usuário
+
+- Início com "Continue de onde parou" e progresso por disciplina
+- Relatório de desempenho com notas, frequência e histórico de avaliações
+- Calendário, avisos e certificados com identificador verificável
+- Painel da equipe com indicadores, conclusões por semana e alunos em risco
+
+### Engajamento
+
+- Barras de progresso e trilha visual das unidades
+- Níveis de evolução (iniciante a avançado)
+- Certificados de conclusão
+- Notificações de avisos, respostas no fórum, notas, certificados e eventos
+
+### Comunidade e Gestão
+
+- Fórum por disciplina, com edição pelo autor e moderação pela equipe
+- Gestão de disciplinas, unidades, atividades e avaliações
+- Lançamento de notas e frequência, atribuição de professores e gestão de usuários
+- Relatórios exportáveis em CSV
+
+---
+
+## 4. Tecnologias Utilizadas
+
+### Front-end
+
+- HTML
+- CSS (tokens de design, tema claro e escuro)
+- JavaScript (módulos, sem framework), servido pela própria API
+
+### Mobile
+
+- React Native 0.88 com Expo 58
+- TypeScript
+- React Navigation
+
+### Back-end
+
+- C# com .NET 8 (ASP.NET Core)
+- Arquitetura em camadas: Domain, Application, Infrastructure e API
+- JWT com refresh token, OpenAPI/Swagger
+
+### Banco de Dados
+
+- PostgreSQL 16+
+- Procedures e triggers nas regras críticas, auditoria e histórico protegido
+- Migrações incrementais (001 a 014)
+
+### Design e Prototipação
+
+- Figma (protótipo interativo do PIM III)
+- Ícones Lucide e fontes Sora e DM Sans, salvos no projeto
+
+### Testes e DevOps
+
+- Testes de API com PostgreSQL real e testes de navegador com Playwright
+- Docker e Docker Compose
+- GitHub Actions (integração contínua)
+
+---
+
+## 5. Experiência do Usuário
+
+A interface do EducaTech segue o novo visual "trilha de circuito", com foco em clareza, acessibilidade e consistência entre Web e aplicativo.
+
+- Navegação intuitiva, com os mesmos fluxos do sistema anterior
+- Layout limpo e hierarquia visual consistente
+- Tema claro, escuro ou igual ao do sistema
+- Painel de acessibilidade: tamanho do texto, alto contraste e redução de animações
+- Navegação por teclado, foco visível e rótulos para leitores de tela
+- Carregamento em esqueleto e responsividade para diferentes dispositivos
+
+---
+
+## 6. Status do Projeto
+
+Funcional, em fase de validação e preparação da entrega acadêmica.
+
+Etapas concluídas até o momento:
+
+1. Planejamento (PRD, especificação técnica e plano de implementação)
+2. Base técnica: camadas, banco de dados, autenticação e perfis
+3. Acesso, cadastro com confirmação de e-mail e fluxo de estudo
+4. Banco de questões, tentativas e correção comentada
+5. Auditoria de segurança e recursos da LGPD (exportação e exclusão da conta)
+6. Fórum, indicadores de risco, novo visual e recursos de modernização na Web e no aplicativo
+
+Pendências registradas: recurso de LIBRAS (vídeos locais, em versão futura), testes do aplicativo em aparelho, execução de Docker e CI em ambiente com Docker, dependentes e cancelamento de matrícula, e o relatório acadêmico.
+
+---
+
+## 7. Estrutura do Projeto
+
+```
+EducaTech/
+├── backend/          # API .NET: Domain, Application, Infrastructure e Api
+├── database/         # Migrações SQL (001 a 014) e script completo
+├── frontend/         # Web servido pela API
+├── mobile/           # Aplicativo React Native / Expo
+├── infra/            # Dockerfile, Compose e inicialização do PostgreSQL
+├── tooling/          # Scripts de execução (scripts/) e testes de API, unidade e navegador (tests/)
+├── docs/             # Guias técnicos numerados (01 a 09) e rastreabilidade ao manual
+│   └── planejamento/ # PRD, especificação técnica, ADRs e plano de implementação
+├── .github/workflows # Integração contínua
+└── README.md
 ```
 
-Acesse **http://localhost:5080**. A conta administrativa inicial e as configurações locais ficam em `.local/development.json`, ignorado pelo Git. Use essa conta para promover usuários cadastrados aos perfis de professor/coordenador. Alunos podem criar a própria conta na tela de acesso. Não existe uma senha fixa versionada.
-
-O comando mantém o banco em `.local/development-db`; encerre com Ctrl+C. Para evitar portas ocupadas, configure `DEV_DB_PORT` (padrão 55433) ou `DEV_API_PORT` (5080). Esse atalho é exclusivo para desenvolvimento. Para PostgreSQL próprio ou Docker, siga o [guia de execução](docs/03-execucao-e-api.md).
-
-## Documentação técnica
-
-| Guia                                                             | Conteúdo                                                                       |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [Arquitetura](docs/01-arquitetura.md)                            | Camadas, diagramas, POO, fluxos, autenticação e limites                        |
-| [Banco de dados](docs/02-banco-de-dados.md)                      | MER, lógico, físico, normalização, procedures, triggers e instalação           |
-| [Execução e API](docs/03-execucao-e-api.md)                      | Configuração, endpoints, exemplos e testes                                     |
-| [Mobile](docs/04-mobile.md)                                      | Telas, navegação, sessão, cache, sincronização e execução                      |
-| [Infraestrutura](docs/05-infraestrutura.md)                      | Containers, CI/CD, nuvem, monitoramento, backup e escala                       |
-| [Rastreabilidade ao manual](docs/06-rastreabilidade-pim.md)      | Nove etapas, divergências, inclusão, backlogs, sprints e pendências acadêmicas |
-| [Referências](docs/07-referencias.md)                            | Documentos do projeto e fontes técnicas oficiais                               |
-| [Auditoria do original](docs/08-auditoria-interface-original.md) | Comparação com o GitHub, recursos restaurados e diferenças justificadas        |
-
-## Estrutura
-
-```text
-backend/
-  EducaTech.Domain/           # Entidades, validações e políticas
-  EducaTech.Application/      # Casos de uso, DTOs e contratos
-  EducaTech.Infrastructure/   # Npgsql, SQL e segurança
-  EducaTech.Api/              # Controllers, composição e OpenAPI
-  EducaTech.sln               # Solução .NET
-  Directory.Build.props      # Configuração comum dos projetos
-  global.json                # Versão do SDK
-database/                    # DDL, procedures, seed e permissões
-frontend/                    # Web servido pela API
-mobile/                      # Aplicativo React Native / Expo
-infra/
-  docker/                    # Dockerfile, Compose e exemplo de ambiente
-  postgres/                  # Inicialização da conta do banco
-tooling/
-  scripts/                   # Execução e verificações integradas
-  tests/                     # Testes unitários e de navegador
-  config/                    # Configuração do Playwright
-  package.json               # Dependências das ferramentas
-docs/                        # Guias técnicos e rastreabilidade
-.github/workflows/           # Integração contínua no GitHub
-.local/                      # Dados e credenciais somente deste PC (ignorado)
-```
-
-Arquivos de convenção do Git (`.gitignore`, `.gitattributes`), `.github` e este README ficam na raiz. Os materiais antigos de estudo, diagramas e protótipos foram removidos; os modelos e diagramas técnicos da implementação continuam nos guias de `docs`.
-
-## Preparar para o GitHub
-
-```powershell
-npm.cmd --prefix tooling run check:repository
-git status --short
-```
-
-Envie os arquivos pelo Git/GitHub Desktop, respeitando `.gitignore`. `.local`, arquivos `.env`, bancos locais, `node_modules`, builds, bundles e resultados de teste não fazem parte do código a publicar. Os arquivos `.env.example` são modelos sem credenciais. Em outro computador, execute a instalação acima; o ambiente local e suas credenciais serão gerados novamente. Nenhum commit ou push é executado pelos comandos de demonstração.
-
-## Validação
-
-```powershell
-dotnet build backend/EducaTech.sln
-npm.cmd --prefix tooling test
-npm.cmd --prefix tooling run test:web
-Set-Location mobile
-npm ci
-npm run typecheck
-npx expo export --platform android --output-dir dist
-```
-
-O teste integrado provisiona um banco temporário, verifica a API com a conta SQL de runtime e encerra os processos. Em Windows usa Edge instalado; em Linux/CI requer Chromium do Playwright. Consulte o guia para os detalhes. O Mobile requer `EXPO_PUBLIC_API_URL` em `.env`, apontando para uma API alcançável pelo dispositivo. Exportar o bundle não produz APK nem substitui teste em aparelho.
-
-## Decisões e escopo acadêmico
-
-O PIM III previa SQL Server; a implementação adota **PostgreSQL**, permitido pelo pedido atual e pelo manual IV. Os scripts não são compatíveis com T-SQL. O Web usa ASP.NET Core para servir a interface e as APIs; o manual não impõe um framework Mobile.
-
-As nove etapas do manual estão mapeadas na documentação. Nuvem/DevOps têm plano de execução, além dos arquivos locais; nenhuma implantação em conta externa foi feita. Docker/Compose e CI foram preparados, mas não executados neste ambiente sem Docker.
-
-Esta entrega é a base técnica funcional e sua documentação. Não substitui o relatório acadêmico com desenvolvimento de 20–30 páginas, embasamento/citações, dados da equipe e submissão institucional. A auditoria do original descreve a restauração e as pendências: fórum, recuperação de senha por e-mail, dependentes e cancelamento de matrícula.
+Instruções de execução, configuração, API e validação estão em [`docs/03-execucao-e-api.md`](docs/03-execucao-e-api.md); arquitetura, banco de dados, mobile, infraestrutura e decisões estão nos demais guias de [`docs`](docs).

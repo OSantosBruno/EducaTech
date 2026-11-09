@@ -3,17 +3,37 @@ using EducaTech.Application;
 using EducaTech.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EducaTech.Api.Controllers;
 
 [ApiController, Route("api/v1"), Authorize]
-public sealed class AcademicController(IAcademicRepository repository, AcademicService service) : ControllerBase
+public sealed class AcademicController(IAcademicRepository repository, AcademicService service, PersonalDataService personalData, ILogger<AcademicController> logger) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue("sub")!);
     [HttpGet("me/profile")]
     public async Task<ActionResult<ProfileDto>> Profile(CancellationToken ct) => Ok(await repository.Profile(Actor, ct));
-    [HttpPut("me/profile")]
+    // Limite próprio: o erro de CPF já cadastrado não pode virar consulta em massa de CPFs.
+    [HttpPut("me/profile"), EnableRateLimiting("auth")]
     public async Task<IActionResult> SaveProfile(ProfileInput input, CancellationToken ct) { await service.SaveProfile(Actor, input, ct); return NoContent(); }
+    // LGPD (art. 18, II): cópia dos próprios dados. O registro guarda só o id da conta, nunca o conteúdo.
+    [HttpGet("me/export"), EnableRateLimiting("auth")]
+    public async Task<ActionResult<PersonalDataExport>> Export(CancellationToken ct)
+    {
+        var data = await personalData.Export(Actor, ct);
+        logger.LogInformation("Exportação de dados pessoais gerada para a conta {UserId}", Actor);
+        return Ok(data);
+    }
+    // Indicadores de risco: só a equipe com vínculo na disciplina (conferido no repositório).
+    [HttpGet("courses/{id:guid}/risk"), Authorize(Policy = "Staff")]
+    public async Task<ActionResult<IReadOnlyList<RiskDto>>> Risk(Guid id, [FromQuery] int page = 1, CancellationToken ct = default)
+    {
+        if (page is < 1 or > 10000) throw new BusinessException("Página inválida.");
+        return Ok(await service.Risk(Actor, id, page, ct));
+    }
+    // Visão geral da equipe: só as disciplinas que o usuário pode gerenciar (professor: as vinculadas a ele).
+    [HttpGet("reports/overview"), Authorize(Policy = "Staff")]
+    public async Task<ActionResult<OverviewDto>> Overview(CancellationToken ct) => Ok(await service.Overview(Actor, ct));
     [HttpGet("me/performance")]
     public async Task<ActionResult<IReadOnlyList<PerformanceDto>>> Performance(CancellationToken ct) => Ok(await repository.Performance(Actor, Actor, ct));
     [HttpGet("academic/users"), Authorize(Policy="Staff")]

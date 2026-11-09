@@ -58,6 +58,8 @@ export async function startEnvironment() {
     await client.connect();
     const adminEmail = "admin@educatech.test";
     const adminPassword = `PimIV!${randomBytes(18).toString("hex")}`;
+    // E-mails de teste vão para uma pasta própria da execução; os testes leem os links de lá.
+    const mailDir = resolve(`.local/mail-${runId}`);
     const env = {
       ...process.env,
       ASPNETCORE_ENVIRONMENT: "Development",
@@ -65,6 +67,9 @@ export async function startEnvironment() {
       Jwt__Key: randomBytes(48).toString("base64"),
       Bootstrap__Email: adminEmail,
       Bootstrap__Password: adminPassword,
+      Email__PickupDirectory: mailDir,
+      Email__PublicUrl: `http://127.0.0.1:${apiPort}`,
+      Email__PollSeconds: "1",
     };
     // A biblioteca não expõe options publicamente em todas as versões; usa a configuração do cliente.
     env.ConnectionStrings__Database = `Host=127.0.0.1;Port=${port};Database=educatech_tests;Username=postgres;Password=${client.connectionParameters.password}`;
@@ -116,6 +121,7 @@ export async function startEnvironment() {
     await waitReady();
     return {
       base,
+      mailDir,
       client,
       adminEmail,
       adminPassword,

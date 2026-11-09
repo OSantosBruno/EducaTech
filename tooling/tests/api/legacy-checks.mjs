@@ -8,31 +8,26 @@ export async function checkRestoredFeatures({
   teacher,
   password,
   course,
+  registerConfirmed,
 }) {
   let checks = 0;
   const check = (actual, expected) => {
     assert.deepEqual(actual, expected);
     checks++;
   };
-  const learner = (
-    await request("/auth/register", {
-      method: "POST",
-      body: {
-        name: "Aluno Restaurado",
-        email: "restaurado@educatech.test",
-        password,
-        profile: {
-          name: "Aluno Restaurado",
-          cpf: "52998224725",
-          phone: "11999999999",
-          city: "São Paulo",
-          state: "SP",
-          postalCode: "01001000",
-        },
-      },
-      expected: 201,
-    })
-  ).data;
+  const learner = await registerConfirmed({
+    name: "Aluno Restaurado",
+    email: "restaurado@educatech.test",
+    password,
+    profile: {
+      name: "Aluno Restaurado",
+      cpf: "52998224725",
+      phone: "11999999999",
+      city: "São Paulo",
+      state: "SP",
+      postalCode: "01001000",
+    },
+  });
   const token = learner.accessToken;
   const profile = (await request("/me/profile", { token })).data;
   check(profile.cpf, "52998224725");
@@ -186,6 +181,18 @@ export async function checkRestoredFeatures({
       ],
     },
   });
+  // A avaliação só mostra questões depois que a sessão sorteia o conjunto do aluno.
+  check(
+    (await request(`/assessments/${originalQuiz}`, { token })).data.questions
+      .length,
+    0,
+  );
+  const active = (
+    await request(`/assessments/${originalQuiz}/sessions`, {
+      method: "POST",
+      token,
+    })
+  ).data;
   const restoredQuiz = (
     await request(`/assessments/${originalQuiz}`, { token })
   ).data;
@@ -241,12 +248,6 @@ export async function checkRestoredFeatures({
     .data;
   check(certificate.studentName, "Aluno Restaurado");
   check("email" in certificate, false);
-  const active = (
-    await request(`/assessments/${originalQuiz}/sessions`, {
-      method: "POST",
-      token,
-    })
-  ).data;
   check(
     (
       await request(`/assessments/${originalQuiz}/sessions`, {

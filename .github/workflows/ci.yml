@@ -6,7 +6,9 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # Versão fixa: "ubuntu-latest" passou a ser o 26.04, que o Playwright 1.58 ainda não suporta.
+    # Trocar só junto com a atualização do Playwright em tooling/package.json.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

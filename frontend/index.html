@@ -8,21 +8,35 @@
       content="EducaTech SAAI — cursos, avaliações e aprendizagem inclusiva."
     />
     <title>EducaTech | Aprender transforma</title>
-    <link rel="stylesheet" href="/app.css" />
-    <link rel="stylesheet" href="/original-theme.css" />
-    <script type="module" src="/app.js"></script>
+    <script src="/prefs.js"></script>
+    <link rel="stylesheet" href="/main.css" />
+    <link rel="preload" href="/assets/fonts/dm-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/sora-700.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- "?v=1.5": a V1.2 servia app.js/api.js/academic.js sem Cache-Control e navegadores guardaram essas cópias.
+         Um endereço novo nunca está no cache antigo; hoje tudo sai com no-cache, então versões futuras não precisam disso. -->
+    <script type="module" src="/app.js?v=1.5"></script>
   </head>
   <body>
     <a class="skip" href="#main-content">Pular para o conteúdo</a>
     <div id="app">
       <div class="splash" role="status">
-        <img src="/assets/educatech-logo.png" alt="EducaTech" />
-        <p>SISTEMA DE AVALIAÇÃO E APRENDIZADO INTEGRADO</p>
+        <img class="only-light" src="/assets/logo-horizontal.png" alt="EducaTech" width="360" height="97" loading="lazy" />
+        <img class="only-dark" src="/assets/logo-horizontal-dark.png" alt="EducaTech" width="360" height="97" loading="lazy" />
+        <p>Sistema de Avaliação e Aprendizado Integrado</p>
         <p>Carregando EducaTech…</p>
       </div>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <dialog id="drawer" class="drawer" aria-label="Menu principal"></dialog>
+    <dialog id="search-dialog" class="search-dialog" aria-label="Buscar na plataforma">
+      <form role="search" class="search-form" method="dialog">
+        <label class="sr-only" for="search-input">Buscar disciplinas, atividades e tópicos</label>
+        <input id="search-input" type="search" autocomplete="off" maxlength="80" placeholder="Buscar disciplinas, atividades e tópicos" />
+        <kbd>Esc</kbd>
+      </form>
+      <div id="search-results" class="search-results" aria-live="polite"></div>
+    </dialog>
+    <dialog id="notifications" class="notifications-panel" aria-labelledby="notifications-title"></dialog>
     <dialog
       id="confirmation"
       class="confirmation"

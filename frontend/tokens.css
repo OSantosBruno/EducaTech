@@ -1,0 +1,110 @@
+/* Tokens de design da EducaTech: a mesma tabela existe no app (mobile/src/components/tokens.ts).
+   O teste tooling/tests/unit/tokens.test.mjs falha se os valores divergirem. */
+@font-face {
+  font-family: "Sora";
+  src: url("/assets/fonts/sora-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sora";
+  src: url("/assets/fonts/sora-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  /* Cores. Texto sobre branco: violet 7,1:1, ink 15:1, ink-muted 6,6:1, signal 5,4:1 (WCAG AA). */
+  --color-violet: #6d28d9;
+  --color-violet-strong: #5b21b6;
+  --color-violet-soft: #ede9fe;
+  --color-ink: #1f1d2b;
+  --color-ink-muted: #5b5870;
+  --color-line: #e4e1ee;
+  --color-paper: #f6f5fa;
+  --color-surface: #ffffff;
+  --color-signal: #0f766e;
+  --color-signal-soft: #ccfbf1;
+  --color-success: #15803d;
+  --color-success-soft: #dcfce7;
+  --color-warning: #b45309;
+  --color-warning-soft: #fef3c7;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fee2e2;
+  /* Texto e ícones sobre o violeta das ações. */
+  --color-on-violet: #ffffff;
+  /* Cores das disciplinas (fundo da capa, com ícone branco: contraste mínimo de 4,5:1). */
+  --color-course-violet: #6d28d9;
+  --color-course-indigo: #4338ca;
+  --color-course-blue: #1d4ed8;
+  --color-course-teal: #0f766e;
+  --color-course-green: #15803d;
+  --color-course-amber: #b45309;
+  --color-course-rose: #be123c;
+  --color-course-slate: #475569;
+
+  /* Tipografia: Sora nos títulos, DM Sans no corpo. Escala 14 / 16 / 18 / 24 / 32. */
+  --font-display: "Sora", "DM Sans", system-ui, sans-serif;
+  --font-body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --text-2xl: 32px;
+
+  /* Espaço em múltiplos de 4. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Forma: raio menor em controles, maior em blocos; etiquetas em pílula. */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  /* Alvo mínimo de toque (Lei de Fitts). */
+  --target-min: 44px;
+}
+
+/* Tema escuro: as mesmas funções, com contraste AA sobre a superfície escura (as cores das disciplinas não mudam). */
+:root[data-theme="dark"] {
+  --color-violet: #a78bfa;
+  --color-violet-strong: #c4b5fd;
+  --color-violet-soft: #2e2459;
+  --color-ink: #ece9f6;
+  --color-ink-muted: #b4b0c8;
+  --color-line: #36324b;
+  --color-paper: #12101c;
+  --color-surface: #1c1a29;
+  --color-signal: #2dd4bf;
+  --color-signal-soft: #10393a;
+  --color-success: #4ade80;
+  --color-success-soft: #13301f;
+  --color-warning: #fbbf24;
+  --color-warning-soft: #3a2b0b;
+  --color-danger: #f87171;
+  --color-danger-soft: #3b1616;
+  --color-on-violet: #12101c;
+}

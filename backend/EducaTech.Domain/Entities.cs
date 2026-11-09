@@ -2,9 +2,11 @@ namespace EducaTech.Domain;
 
 public enum UserRole { Student, Teacher, Coordinator, Admin }
 
-public sealed class BusinessException(string message, int status = 400) : Exception(message)
+// Code: identificador estável para casos que os clientes tratam de forma especial (o texto pode mudar).
+public sealed class BusinessException(string message, int status = 400, string? code = null) : Exception(message)
 {
     public int Status { get; } = status;
+    public string? Code { get; } = code;
 }
 
 public abstract class Entity
@@ -21,10 +23,15 @@ public sealed class User : Entity
     public UserRole Role { get; private set; }
     public bool Active { get; private set; }
     public int TokenVersion { get; private set; }
+    // Conta institucional criada na V1.3: inativa até a aprovação da administração.
+    public bool PendingApproval { get; private set; }
+    // Desde a V1.4, a conta só entra depois de confirmar o e-mail pelo link de uso único.
+    public bool EmailConfirmed { get; private set; }
 
     public User(Guid id, string name, string email, string passwordHash, UserRole role,
-        bool active = true, int tokenVersion = 0)
+        bool active = true, int tokenVersion = 0, bool pendingApproval = false, bool emailConfirmed = true)
     {
+        if (pendingApproval && active) throw new BusinessException("Conta pendente não pode estar ativa.");
         Id = id;
         Name = Guard.Text(name, 120, "Nome");
         Email = Guard.Email(email);
@@ -32,7 +39,14 @@ public sealed class User : Entity
         Role = role;
         Active = active;
         TokenVersion = tokenVersion;
+        PendingApproval = pendingApproval;
+        EmailConfirmed = emailConfirmed;
     }
+
+    // Cadastro público: o perfil vem da política de e-mail, nunca de dados enviados pelo cliente.
+    // A conta nasce ativa, mas só entra depois de confirmar o e-mail.
+    public static User Register(string name, string email, EmailAccessPolicy policy) =>
+        new(Guid.NewGuid(), name, email, "", policy.Resolve(Guard.Email(email)), emailConfirmed: false);
 
     public void SetPasswordHash(string hash) => PasswordHash = hash;
 }
@@ -44,7 +58,11 @@ public sealed class Course : Entity
     public bool Published { get; private set; }
     public bool Sequential { get; private set; }
     public int WorkloadHours { get; private set; }
-    public Course(string title, string description, bool published, bool sequential = false, int workloadHours = 2)
+    // null: mantém a aparência atual ao editar; ao criar, vale o padrão de CourseAppearance.
+    public string? Color { get; private set; }
+    public string? Icon { get; private set; }
+    public Course(string title, string description, bool published, bool sequential = false, int workloadHours = 2,
+        string? color = null, string? icon = null)
     {
         Title = Guard.Text(title, 160, "Título");
         Description = Guard.Text(description, 4000, "Descrição");
@@ -52,6 +70,8 @@ public sealed class Course : Entity
         Sequential = sequential;
         if (workloadHours is < 1 or > 10000) throw new BusinessException("Carga horária inválida.");
         WorkloadHours = workloadHours;
+        Color = CourseAppearance.Color(color);
+        Icon = CourseAppearance.Icon(icon);
     }
 }
 
@@ -89,10 +109,5 @@ public static class Guard
             throw new BusinessException("E-mail inválido.");
         return email;
     }
-    public static void Password(string? value)
-    {
-        if (value is null || value.Length < 12 || value.Length > 128 || !value.Any(char.IsUpper)
-            || !value.Any(char.IsLower) || !value.Any(char.IsDigit) || !value.Any(c => !char.IsLetterOrDigit(c)))
-            throw new BusinessException("Senha: 12 a 128 caracteres, com maiúscula, minúscula, número e símbolo.");
-    }
+    public static void Password(string? value, params string?[] context) => PasswordPolicy.Validate(value, context);
 }
