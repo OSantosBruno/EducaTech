@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { startEnvironment, command } from "./test-environment.mjs";
+import { startEnvironment, command } from "../../scripts/test-environment.mjs";
 import { checkRestoredFeatures } from "./legacy-checks.mjs";
+import { checkAccessAndStudyFlow } from "./access-study-checks.mjs";
+import { checkQuestionBankAndEmail } from "./question-email-checks.mjs";
+import { checkSecurityHardening } from "./security-checks.mjs";
+import { checkForumAndRisk } from "./forum-risk-checks.mjs";
+import { checkAppearanceSearchNotifications } from "./appearance-search-notifications-checks.mjs";
+import { waitForToken } from "../../scripts/mail.mjs";
 const environment = await startEnvironment();
-const { base, client, adminEmail, adminPassword } = environment;
+const { base, client, adminEmail, adminPassword, mailDir } = environment;
 let checks = 0;
 async function request(
   path,
@@ -29,6 +35,25 @@ async function request(
   checks++;
   return { data, response };
 }
+// Cadastro completo: 202 sem sessão, link de confirmação lido do e-mail de teste e login.
+async function registerConfirmed(body) {
+  const pending = (
+    await request("/auth/register", { method: "POST", body, expected: 202 })
+  ).data;
+  assert.equal(pending.pending, true);
+  const token = await waitForToken(mailDir, body.email, "confirmar");
+  await request("/auth/confirm-email", {
+    method: "POST",
+    body: { token },
+    expected: 204,
+  });
+  return (
+    await request("/auth/login", {
+      method: "POST",
+      body: { email: body.email, password: body.password },
+    })
+  ).data;
+}
 const course = "10000000-0000-0000-0000-000000000001";
 const lesson = "30000000-0000-0000-0000-000000000001";
 const assessment = "40000000-0000-0000-0000-000000000001";
@@ -50,30 +75,18 @@ try {
       body: { email: adminEmail, password: adminPassword },
     })
   ).data;
-  const student = (
-    await request("/auth/register", {
-      method: "POST",
-      body: {
-        name: "Aluno Integração",
-        email: "aluno@educatech.test",
-        password,
-      },
-      expected: 201,
-    })
-  ).data;
+  const student = await registerConfirmed({
+    name: "Aluno Integração",
+    email: "aluno@educatech.test",
+    password,
+  });
   assert.equal(student.user.role, "Student");
   checks++;
-  const second = (
-    await request("/auth/register", {
-      method: "POST",
-      body: {
-        name: "Segundo Aluno",
-        email: "segundo@educatech.test",
-        password,
-      },
-      expected: 201,
-    })
-  ).data;
+  const second = await registerConfirmed({
+    name: "Segundo Aluno",
+    email: "segundo@educatech.test",
+    password,
+  });
   await request("/auth/login", {
     method: "POST",
     body: { email: "aluno@educatech.test", password: "errada" },
@@ -384,6 +397,50 @@ try {
     teacher,
     password,
     course,
+    registerConfirmed,
+  });
+  // Reinicia a API para que os cadastros abaixo tenham o limite de autenticação completo.
+  await environment.restartApi();
+  checks += await checkAccessAndStudyFlow({
+    request,
+    client,
+    admin,
+    teacher,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkQuestionBankAndEmail({
+    request,
+    client,
+    admin,
+    teacher,
+    registerConfirmed,
+    mailDir,
+  });
+  await environment.restartApi();
+  checks += await checkSecurityHardening({
+    request,
+    client,
+    base,
+    admin,
+    registerConfirmed,
+    mailDir,
+  });
+  await environment.restartApi();
+  checks += await checkForumAndRisk({
+    request,
+    client,
+    admin,
+    teacher,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkAppearanceSearchNotifications({
+    request,
+    client,
+    admin,
+    teacher,
+    registerConfirmed,
   });
   if (process.argv.includes("--web")) {
     // Cenários independentes conservam os limites reais de produção. O banco permanece intacto.
@@ -402,6 +459,7 @@ try {
           TEST_BASE_URL: base,
           TEST_ADMIN_EMAIL: adminEmail,
           TEST_ADMIN_PASSWORD: adminPassword,
+          TEST_MAIL_DIR: mailDir,
         },
       },
     );

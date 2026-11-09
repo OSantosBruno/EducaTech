@@ -1,0 +1,1065 @@
+/* Novo visual da EducaTech (V1.5). Usa só os tokens de tokens.css.
+   Ideia central: a trilha de circuito (como as trilhas do "E" do logo) liga as atividades da disciplina;
+   o restante da interface fica limpo e discreto, para o conteúdo e a próxima ação aparecerem primeiro. */
+
+/* ===== Base ===== */
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 400 var(--text-md) / 1.6 var(--font-body);
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  color: var(--color-ink);
+  margin: 0 0 var(--space-2);
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-size: var(--text-2xl);
+  line-height: 1.2;
+  font-weight: 700;
+}
+h2 {
+  font-size: var(--text-lg);
+  line-height: 1.35;
+  font-weight: 600;
+}
+h3 {
+  font-size: var(--text-md);
+  line-height: 1.4;
+  font-weight: 600;
+}
+p {
+  margin: 0 0 var(--space-3);
+}
+a {
+  color: var(--color-violet);
+}
+a:hover {
+  color: var(--color-violet-strong);
+}
+:focus-visible {
+  outline: 3px solid var(--color-violet);
+  outline-offset: 2px;
+}
+.muted {
+  color: var(--color-ink-muted);
+}
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -4px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Contêiner com rolagem horizontal é a referência dos elementos posicionados dentro dele
+   (senão o texto só para leitor de tela, que é absoluto, "vaza" e alarga a página no celular). */
+.table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: -60px;
+  z-index: 30;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-ink);
+  color: var(--color-surface);
+  border-radius: var(--radius-control);
+}
+.skip:focus {
+  top: var(--space-4);
+}
+/* Sem a entrada animada em cada bloco: o único movimento é o da trilha (ver abaixo). */
+.card {
+  animation: none;
+}
+
+/* ===== Barra do topo ===== */
+.global-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 64px;
+  padding: var(--space-2) max(var(--space-6), calc((100vw - 1200px) / 2));
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+}
+.nav-start {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+}
+.nav-user,
+.history-arrows {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nav-user {
+  justify-content: end;
+  gap: var(--space-3);
+}
+.round-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.round-btn:hover {
+  border-color: var(--color-violet);
+  color: var(--color-violet);
+}
+/* Barra do topo: só o símbolo, em tamanho fixo, com espaço próprio antes das setas. */
+.global-nav .brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+}
+.global-nav .brand img {
+  display: block;
+  width: auto;
+  height: 40px;
+  max-width: none;
+  object-fit: contain;
+}
+.top-nav {
+  flex: 1;
+}
+.top-nav > ul {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.top-nav a,
+.nav-group summary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.top-nav a:hover,
+.nav-group summary:hover {
+  color: var(--color-ink);
+  background: var(--color-paper);
+}
+/* Página atual: traço com um ponto na ponta, o mesmo desenho da trilha. */
+.top-nav a[aria-current="page"],
+.nav-group summary.current {
+  color: var(--color-violet);
+  font-weight: 700;
+}
+.top-nav a[aria-current="page"]::after,
+.nav-group summary.current::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-violet);
+}
+.nav-group summary::after {
+  content: none;
+}
+/* "Gestão": lista sobreposta logo abaixo do botão; não ocupa espaço na barra. */
+.nav-group {
+  position: relative;
+}
+.nav-group summary {
+  gap: var(--space-1);
+  list-style: none;
+}
+.nav-group summary::-webkit-details-marker {
+  display: none;
+}
+.nav-group-chevron {
+  transform: rotate(90deg);
+  transition: transform 0.15s ease-out;
+}
+.nav-group details[open] .nav-group-chevron {
+  transform: rotate(-90deg);
+}
+.nav-group details > ul {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  min-width: 240px;
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 12px 32px rgb(31 29 43 / 0.12);
+}
+.nav-group details > ul a {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+.nav-group details > ul a[aria-current="page"]::after {
+  content: none;
+}
+.nav-group details > ul a[aria-current="page"] {
+  background: var(--color-violet-soft);
+}
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+}
+.user-chip:hover {
+  border-color: var(--color-violet);
+  color: var(--color-ink);
+}
+.user-chip small {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.user-chip-chevron {
+  color: var(--color-ink-muted);
+}
+/* Olho dentro do campo de senha: alvo de 44 px no canto direito do campo. */
+.password-group {
+  position: relative;
+  display: block;
+}
+.password-group input {
+  padding-right: 52px;
+}
+/* O Edge desenha um olho próprio em campos de senha; fica só o nosso, que também alterna a confirmação. */
+.password-group input::-ms-reveal,
+.password-group input::-ms-clear {
+  display: none;
+}
+.password-toggle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+.password-toggle:hover,
+.password-toggle[aria-pressed="true"] {
+  color: var(--color-violet);
+}
+/* Telas de acesso: logo completo sobre fundo claro (o texto escuro do logo precisa de contraste). */
+.auth-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: var(--space-8) var(--space-4);
+  background: var(--color-paper);
+}
+.auth-logo {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+.auth-brand img {
+  display: block;
+  width: min(360px, 80vw);
+  height: auto;
+  filter: none;
+}
+.auth-logo p {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.auth-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 460px;
+  padding: var(--space-8);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 12px 32px rgb(31 29 43 / 0.06);
+}
+.auth-copyright {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.splash {
+  background: var(--color-paper);
+}
+.splash img {
+  width: min(360px, 80vw);
+  height: auto;
+}
+.splash p:first-of-type {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  letter-spacing: 0;
+}
+.certificate > img {
+  width: min(300px, 70%);
+  height: auto;
+  max-width: none;
+}
+.drawer-head img {
+  height: 36px;
+  width: auto;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--color-violet-soft);
+  color: var(--color-violet);
+  font: 700 var(--text-sm) / 1 var(--font-display);
+}
+/* Nome em cima, perfil embaixo. */
+.user-chip > span:not(.avatar) {
+  display: grid;
+  line-height: 1.2;
+}
+.menu-toggle {
+  display: none;
+  width: var(--target-min);
+  height: var(--target-min);
+}
+
+/* ===== Página ===== */
+/* Rodapé no fim da tela mesmo em páginas curtas. */
+#app:has(> .workspace) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.workspace {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1200px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+.workspace:focus {
+  outline: none;
+}
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  margin-bottom: var(--space-8);
+}
+.page-head > div:first-child {
+  max-width: 70ch;
+}
+/* Textos que acompanham o título (relógio, rótulo e descrição): cor cheia, sem aspecto apagado. */
+.page-head .muted {
+  font-size: var(--text-lg);
+  margin: 0;
+  color: var(--color-ink);
+}
+/* Rótulo acima do título em caixa normal, sem letras espaçadas. */
+.eyebrow {
+  margin: 0 0 var(--space-1);
+  color: var(--color-ink);
+  font: 500 var(--text-sm) / 1.4 var(--font-body);
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+.eyebrow::first-letter {
+  text-transform: uppercase;
+}
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.breadcrumb a {
+  color: var(--color-ink-muted);
+}
+.breadcrumb a:hover {
+  color: var(--color-violet);
+}
+.stack {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+}
+.split,
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--space-6);
+  align-items: start;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-6);
+}
+.content-block + .content-block {
+  margin-top: var(--space-6);
+}
+
+/* ===== Blocos ===== */
+.card {
+  box-sizing: border-box;
+  padding: var(--space-6);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+.card > h2:first-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.card > h2 .icon {
+  color: var(--color-violet);
+}
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+.section-heading h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.text-link {
+  font-weight: 500;
+}
+.pill,
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-violet-soft);
+  color: var(--color-violet-strong);
+  font: 600 var(--text-sm) / 1.5 var(--font-body);
+  white-space: nowrap;
+}
+.metric {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+.metric strong {
+  font: 700 var(--text-2xl) / 1 var(--font-display);
+  color: var(--color-ink);
+}
+.metric span {
+  color: var(--color-ink-muted);
+}
+.metric-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+.metric-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
+}
+.metric-value {
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+/* Barra de progresso: cor "sinal" (verde-azulado) para dados, separada do violeta das ações. */
+progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-line);
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: var(--color-line);
+}
+progress::-webkit-progress-value {
+  background: var(--color-signal);
+  border-radius: var(--radius-pill);
+}
+progress::-moz-progress-bar {
+  background: var(--color-signal);
+}
+.progress-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.progress-label strong {
+  color: var(--color-ink);
+}
+
+/* ===== Botões ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-violet);
+  border-radius: var(--radius-control);
+  background: var(--color-violet);
+  color: var(--color-surface);
+  font: 600 var(--text-md) / 1.2 var(--font-body);
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: none;
+}
+.btn:hover {
+  background: var(--color-violet-strong);
+  border-color: var(--color-violet-strong);
+  color: var(--color-surface);
+}
+.btn.secondary {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+.btn.secondary:hover {
+  border-color: var(--color-violet);
+  color: var(--color-violet);
+  background: var(--color-surface);
+}
+.btn.danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-surface);
+}
+.btn.danger:hover {
+  filter: brightness(0.88);
+}
+.btn.small {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+.btn.full {
+  width: 100%;
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  background: var(--color-paper);
+  border-color: var(--color-line);
+  color: var(--color-ink-muted);
+  cursor: not-allowed;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+/* ===== Avisos ===== */
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-violet-soft);
+  color: var(--color-ink);
+}
+.notice.error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.locked-area {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-muted);
+}
+
+/* ===== Início ===== */
+.home-hero {
+  margin-bottom: var(--space-8);
+}
+.home-hero h1 {
+  font-size: 40px;
+  line-height: 1.15;
+}
+.home-hero .lede {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-lg);
+}
+.home-clock {
+  margin: 0 0 var(--space-2);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  opacity: 1;
+}
+/* Bloco "continue de onde parou": o único com o violeta de fundo, para ser a primeira coisa vista. */
+.focus-card {
+  border: 0;
+  background: var(--color-violet);
+  color: var(--color-surface);
+}
+.focus-card h2 {
+  color: var(--color-surface);
+  font-size: var(--text-xl);
+  margin-bottom: var(--space-4);
+}
+.focus-card .kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--color-violet-soft);
+  font-weight: 500;
+}
+.focus-card .muted,
+.focus-card .progress-label,
+.focus-card .progress-label strong {
+  color: var(--color-violet-soft);
+}
+.focus-card progress {
+  background: rgb(255 255 255 / 0.25);
+  margin-bottom: var(--space-6);
+}
+.focus-card progress::-webkit-progress-bar {
+  background: rgb(255 255 255 / 0.25);
+}
+.focus-card progress::-webkit-progress-value {
+  background: var(--color-surface);
+}
+.focus-card progress::-moz-progress-bar {
+  background: var(--color-surface);
+}
+.focus-card .btn {
+  background: var(--color-surface);
+  border-color: var(--color-surface);
+  color: var(--color-violet-strong);
+}
+.focus-card .btn:hover {
+  background: var(--color-violet-soft);
+}
+.course-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.course-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(120px, 200px) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-2);
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.course-rows li:first-child .course-row {
+  border-top: 0;
+}
+.course-row > .icon:first-child {
+  color: var(--color-violet);
+}
+.course-row:hover {
+  color: var(--color-ink);
+  background: var(--color-paper);
+}
+.course-row-title {
+  font-weight: 600;
+}
+.course-row-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+/* ===== Trilha da disciplina ===== */
+.unit-block {
+  padding: 0;
+  overflow: hidden;
+}
+.unit-head {
+  display: flex;
+  flex-direction: row;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.unit-head h2 {
+  margin: 0;
+  color: var(--color-violet);
+}
+.unit-head p {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.trail {
+  --node: 24px;
+  --rail: 2px;
+  position: relative;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  list-style: none;
+}
+.trail .activity-row {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* Trecho da trilha entre um ponto e o próximo: preenchido até onde o aluno já chegou. */
+.trail .activity-row:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--space-3) + var(--node) / 2 - var(--rail) / 2);
+  top: calc(50% + var(--node) / 2);
+  height: calc(100% - var(--node));
+  width: var(--rail);
+  background: var(--color-line);
+  transform-origin: top;
+}
+.trail .activity-row.done:not(:last-child)::before {
+  background: var(--color-violet);
+}
+.trail .activity-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.trail a.activity-button:hover {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+.trail-node {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--node);
+  height: var(--node);
+  border: var(--rail) solid var(--color-ink-muted);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-surface);
+}
+.trail-node .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.5;
+  vertical-align: 0;
+}
+.done .trail-node {
+  border-color: var(--color-violet);
+  background: var(--color-violet);
+}
+/* Atividade atual: anel grosso com folga, visível sem depender só da cor (o texto diz "Próxima atividade"). */
+.current .trail-node {
+  border-width: 3px;
+  border-color: var(--color-violet);
+  box-shadow: 0 0 0 4px var(--color-violet-soft);
+}
+.locked .trail-node {
+  border-style: dashed;
+  border-color: var(--color-line);
+  color: var(--color-ink-muted);
+}
+.locked .trail-node .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.trail-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.trail-title {
+  font-weight: 600;
+}
+.current .trail-title {
+  font-weight: 700;
+}
+.locked .trail-title {
+  color: var(--color-ink-muted);
+  font-weight: 500;
+}
+.trail-status {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+/* A ordem dos blocos segue o HTML em qualquer largura (o tema antigo reordenava no celular). */
+.performance-card {
+  order: 0;
+}
+.current .trail-status {
+  color: var(--color-violet);
+  font-weight: 600;
+}
+.done .trail-status {
+  color: var(--color-success);
+}
+.trail-chevron {
+  color: var(--color-ink-muted);
+}
+/* O único movimento automático: a trilha se desenha ao abrir a disciplina. */
+@media (prefers-reduced-motion: no-preference) {
+  .trail .activity-row:not(:last-child)::before {
+    animation: trail-draw 0.5s ease-out both;
+  }
+  .trail .activity-row:nth-child(2)::before {
+    animation-delay: 0.08s;
+  }
+  .trail .activity-row:nth-child(3)::before {
+    animation-delay: 0.16s;
+  }
+  .trail .activity-row:nth-child(n + 4)::before {
+    animation-delay: 0.24s;
+  }
+  @keyframes trail-draw {
+    from {
+      transform: scaleY(0);
+    }
+  }
+}
+.course-layout aside .card h3 {
+  margin-bottom: var(--space-1);
+}
+
+/* ===== Rodapé, avisos flutuantes e diálogos ===== */
+.site-footer {
+  max-width: none;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-6) max(var(--space-6), calc((100vw - 1200px) / 2));
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.site-footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-footer a {
+  color: var(--color-ink-muted);
+}
+.site-footer a:hover {
+  color: var(--color-violet);
+}
+.toast {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  z-index: 40;
+  max-width: min(420px, calc(100vw - 48px));
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-ink);
+  color: var(--color-surface);
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgb(31 29 43 / 0.2);
+}
+.toast:empty {
+  display: none;
+}
+.confirmation {
+  width: min(460px, calc(100vw - 32px));
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+}
+.confirmation::backdrop,
+.drawer::backdrop {
+  background: rgb(31 29 43 / 0.45);
+}
+
+/* ===== Telas menores ===== */
+@media (max-width: 1050px) {
+  .split,
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .history-arrows {
+    display: none;
+  }
+}
+/* Abaixo de 960 px a navegação vai para o menu lateral, sem esconder destinos. */
+@media (max-width: 960px) {
+  .top-nav {
+    display: none;
+  }
+  .menu-toggle {
+    display: inline-grid;
+  }
+  .global-nav {
+    justify-content: space-between;
+  }
+  .split,
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .workspace {
+    padding: var(--space-6) var(--space-4) var(--space-12);
+  }
+  .global-nav {
+    padding: var(--space-2) var(--space-4);
+    gap: var(--space-3);
+  }
+  /* No celular o atalho do perfil mostra só as iniciais (o nome segue no rótulo acessível). */
+  .nav-user .user-chip > span:not(.avatar),
+  .user-chip-chevron {
+    display: none;
+  }
+  .user-chip {
+    padding: var(--space-1);
+  }
+  h1,
+  .home-hero h1 {
+    font-size: 28px;
+  }
+  .page-head .muted,
+  .home-hero .lede {
+    font-size: var(--text-md);
+  }
+  .course-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .course-row-meter,
+  .course-row > .muted {
+    grid-column: 2 / 3;
+  }
+  .course-row > .icon:last-child {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .trail {
+    padding: var(--space-2) var(--space-3);
+  }
+  .unit-head {
+    padding: var(--space-4);
+  }
+}

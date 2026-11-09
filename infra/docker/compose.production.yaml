@@ -1,0 +1,16 @@
+# Sobreposição de produção. Use junto com o compose.yaml (que continua sendo o da demonstração local):
+#   docker compose --env-file infra/docker/.env -f infra/docker/compose.yaml -f infra/docker/compose.production.yaml up --build -d
+# A API fica em Production: Swagger desligado, HSTS e redirecionamento para HTTPS ligados, cookie de sessão Secure.
+# O TLS termina num proxy reverso (Nginx, Caddy, gateway da nuvem) que encaminha para 127.0.0.1:5080.
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Domínio público atendido pelo proxy; pedidos com outro Host são recusados.
+      AllowedHosts: ${PUBLIC_HOST:?Configure PUBLIC_HOST}
+      # IP com que o proxy chega ao container (em geral o gateway da rede do Docker, ex.: 172.18.0.1).
+      # Só ele pode informar X-Forwarded-For/Proto; sem isso o rate limit e o HTTPS não enxergam o cliente real.
+      ReverseProxy__KnownProxy: ${REVERSE_PROXY_IP:?Configure REVERSE_PROXY_IP}
+      ASPNETCORE_HTTPS_PORT: "443"
+      # Links dos e-mails de confirmação e de nova senha.
+      Email__PublicUrl: https://${PUBLIC_HOST}

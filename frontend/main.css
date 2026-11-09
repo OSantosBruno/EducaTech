@@ -1,0 +1,5 @@
+/* Entrada única de estilos: tokens (cores, tipografia, espaço; tema escuro e preferências),
+   base e moldura (styles.css) e telas (screens.css). */
+@import url("/tokens.css");
+@import url("/styles.css");
+@import url("/screens.css");

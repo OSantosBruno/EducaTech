@@ -27,16 +27,23 @@ public sealed class SessionRepository(Database db) : ISessionRepository
         }
         if (invalid)
         {
+            // Reuso detectado: revoga a família e invalida também o access token já emitido (token_version).
             // Retorna null após commit para preservar a revogação em caso de replay.
-            await using var revoke = Database.Command(c,
-                "UPDATE saai.refresh_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE family_id=$1", family);
-            await revoke.ExecuteNonQueryAsync(ct);
+            await using (var revoke = Database.Command(c,
+                "UPDATE saai.refresh_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE family_id=$1", family))
+                await revoke.ExecuteNonQueryAsync(ct);
+            await using var bump = Database.Command(c, "UPDATE saai.users SET token_version=token_version+1 WHERE id=$1", user);
+            await bump.ExecuteNonQueryAsync(ct);
             return null;
         }
         await using (var revoke = Database.Command(c, "UPDATE saai.refresh_tokens SET revoked_at=now() WHERE token_hash=$1", oldHash))
             await revoke.ExecuteNonQueryAsync(ct);
-        await using (var create = Database.Command(c,
-            "INSERT INTO saai.refresh_tokens(user_id,token_hash,family_id) SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM saai.users WHERE id=$1 AND active)", user, newHash, family))
+        // O token novo herda o prazo do anterior: a sessão vale no máximo 7 dias desde o login, não desde o último uso.
+        await using (var create = Database.Command(c, """
+            INSERT INTO saai.refresh_tokens(user_id,token_hash,family_id,expires_at)
+            SELECT $1,$2,$3,(SELECT expires_at FROM saai.refresh_tokens WHERE token_hash=$4)
+            WHERE EXISTS(SELECT 1 FROM saai.users WHERE id=$1 AND active)
+            """, user, newHash, family, oldHash))
         {
             if (await create.ExecuteNonQueryAsync(ct) == 0) return null;
         }

@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "test": "node --test tests/unit/*.test.mjs",
-    "test:api": "node scripts/integration.mjs",
-    "test:web": "node scripts/integration.mjs --web",
+    "test:api": "node tests/api/integration.mjs",
+    "test:web": "node tests/api/integration.mjs --web",
     "check:repository": "node scripts/check-repository.mjs"
   },
   "devDependencies": {

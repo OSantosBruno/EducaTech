@@ -8,13 +8,13 @@ O original era um protótipo: usuários, notas e progresso ficavam em objetos Ja
 
 | Elemento original                                                              | Resultado desta revisão                                                 |
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| Roxo `#7C3AED`, fundo cinza, cartões brancos e cantos arredondados             | Recuperados em `frontend/original-theme.css`; responsividade preservada |
-| Logo, menu lateral, voltar/avançar e identificação do usuário                  | Recuperados no cabeçalho; menu e confirmações usam dialog acessível     |
+| Roxo `#7C3AED`, fundo cinza, cartões brancos e cantos arredondados             | Recuperados em `frontend/original-theme.css`; na V1.5 o visual foi refeito em `tokens.css`/`styles.css`/`screens.css` mantendo o roxo da marca, e o arquivo antigo foi removido |
+| Logo, menu lateral, voltar/avançar e identificação do usuário                  | Recuperados no cabeçalho. Na V1.3 (08/11/2026) a navegação principal passou para a barra do topo, com a logo à esquerda; o menu lateral (dialog acessível) aparece só em telas estreitas e reúne todos os destinos |
 | Início com saudação, relógio, sugestão e retomada                              | Recuperado com nome, matrículas e progresso reais                       |
 | Cinco disciplinas e cores/ícones por área                                      | Mantidos; novos cursos continuam disponíveis no catálogo paginado       |
 | Progresso, medalhas, painel de desempenho e cartões de certificados/comunidade | Recuperados sem números fictícios de progresso ou conquistas            |
 | Perfil com atalhos conforme o papel                                            | Recuperado, incluindo administração e acompanhamento acadêmico          |
-| Unidades, atividades, cadeados e barra de conclusão                            | Recuperados; liberação também é conferida no servidor                   |
+| Unidades, atividades, cadeados e barra de conclusão                            | Recuperados; liberação também é conferida no servidor. Na V1.3 cada atividade abre em tela própria, com anterior/próxima e "Marcar como feita" |
 | Quiz com uma questão por vez, mapa, anterior/próxima e resultado               | Recuperado, incluindo a imagem original da questão 3                    |
 
 Os componentes se aproximam do original; não se trata de uma reprodução pixel a pixel. Telas administrativas novas seguem a mesma identidade visual. A Web em largura de celular continua sendo a Web responsiva; o aplicativo nativo permanece em `mobile/`.
@@ -23,7 +23,7 @@ Os componentes se aproximam do original; não se trata de uma reprodução pixel
 
 | Recurso encontrado no original                                                   | Situação anterior / adaptação realizada                                                                                                                                                                               |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Login, registro, perfis e logout                                                 | Preservados com senha hash, JWT, refresh e autorização. Cadastro público cria somente aluno; administração controla os outros papéis                                                                                  |
+| Login, registro, perfis e logout                                                 | Preservados com senha hash, JWT, refresh e autorização. Cadastro público define o perfil pelo domínio do e-mail (aluno ou professor sem disciplinas) e exige confirmação por link; coordenação e administração continuam manuais. Recuperação de senha por e-mail (V1.4) |
 | Dados pessoais: nome, CPF, telefone, endereço, cidade, UF e CEP                  | Restaurados em `/me/profile`; opcionais, exceto nome. CPF válido e único. E-mail permanece o identificador de acesso; matrícula é gerada pelo servidor                                                                |
 | Disciplina, matrícula e retomada de atividade                                    | Preservados; retomada abre a próxima atividade disponível e não concluída                                                                                                                                             |
 | Leituras ADS: introdução e exercícios práticos                                   | Texto original recuperado, acrescentado ao conteúdo já existente de inclusão e POO. Migração não sobrescreve atividades já personalizadas                                                                             |
@@ -40,7 +40,7 @@ Os componentes se aproximam do original; não se trata de uma reprodução pixel
 | Avisos institucionais                                                            | Publicação era simulada; agora coordenador/admin publicam e usuários autenticados consultam registros persistentes                                                                                                    |
 | Certificados                                                                     | O original mostrava exemplo/modal e o download não funcionava. Agora são emitidos pelo banco, verificáveis por identificador, visualizados e impressos/salvos em PDF pelo navegador                                   |
 | Ajuda, privacidade, apresentação e convivência                                   | Acessos restaurados com informações correspondentes à implementação                                                                                                                                                   |
-| Comunidade/fórum e recuperação por e-mail                                        | O original só mostrava mensagens, sem fórum ou envio de e-mail. Continuam identificados como pendentes, com encaminhamento aos recursos existentes                                                                    |
+| Comunidade/fórum e recuperação por e-mail                                        | O original só mostrava mensagens, sem fórum ou envio de e-mail. Na V1.5 há recuperação de senha por e-mail e fórum por disciplina com moderação; a página Comunidade encaminha para o fórum                     |
 | Percentuais, médias, certificados e diversas atividades demonstrativas fictícias | Não foram usados como histórico real. Os slots sem conteúdo próprio não foram convertidos em aulas que concedem progresso automaticamente                                                                             |
 
 ## Revisão complementar das funções do original
@@ -52,7 +52,7 @@ Nova conferência função por função do `index.html` original (cerca de 70 fu
 | `handleRegister`: confirmação de senha e erro "senhas não coincidem" | Campo "Confirmar senha" validado antes do envio; "Mostrar senha" alterna os dois campos                     |
 | `maskCPF`, `maskTel`, `maskCEP` e seleção de UF                     | Máscaras aplicadas no cadastro e em Meus dados; UF com as 27 siglas. A API continua recebendo CPF/CEP numéricos |
 | Matrícula exibida após o cadastro                                  | Aviso "Cadastro realizado! Matrícula: …" com o número gerado pelo servidor                                   |
-| `selectUserType` com campo Cargo                                    | Cargo opcional para "Instituição"; se não corresponder ao perfil da conta, a sessão é encerrada e o erro é exibido |
+| `selectUserType` com campo Cargo                                    | Removido na V1.3 (decisão do PRD): o perfil vem do domínio do e-mail e do cadastro no servidor, então o seletor só gerava erro de login sem proteger nada |
 | `updateHomeScreen` / `updatePerformanceSummary` para visitantes     | Saudação "visitante", desempenho bloqueado com cadeado e botão "Entre ou registre-se"; progresso médio para usuários logados |
 | `updateCoursesScreen`: aviso de convidado                           | Cartão "Você está navegando como convidado" no catálogo                                                      |
 | `updateMedal`: Iniciante, Aprendiz (25%), Avançado (50%), Concluído | Mesmos níveis e limites                                                                                      |
@@ -65,7 +65,7 @@ Mantidos de propósito: cadastro público somente de aluno (o original permitia 
 
 ## Arquivos e integridade
 
-- `frontend/app.js`, `academic.js`, `original-theme.css`: telas, navegação e componentes.
+- `frontend/app.js`, `academic.js`, `forum.js`, `global-ui.js`, `screens.css`: telas, navegação e componentes.
 - `backend/EducaTech.Application/AcademicContracts.cs`, `AcademicService.cs`: contratos e validações.
 - `backend/EducaTech.Infrastructure/AcademicRepository.cs`: perfil, gestão acadêmica, sessões, avisos, eventos e certificados.
 - `backend/EducaTech.Api/Controllers/AcademicController.cs`: endpoints documentados no OpenAPI.

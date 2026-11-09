@@ -9,7 +9,18 @@
       "bundleIdentifier": "br.edu.educatech.saai",
       "supportsTablet": true
     },
-    "android": { "package": "br.edu.educatech.saai" },
-    "plugins": [["expo-secure-store", { "configureAndroidBackup": true }]]
+    "android": {
+      "package": "br.edu.educatech.saai",
+      "allowBackup": false
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
+      ],
+      "expo-font"
+    ]
   }
 }

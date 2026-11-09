@@ -15,6 +15,78 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
         while (await reader.ReadAsync(ct)) result.Add(JsonSerializer.Deserialize<T>(reader.GetString(0), JsonOptions)!);
         return result;
     }
+
+    // Fatores do indicador de risco por matrícula de aluno ativo. Atividade = conclusão de atividade ou envio de
+    // avaliação; nota = último lançamento da equipe ou, sem ele, a melhor tentativa (como no desempenho).
+    private const string FactorColumns = """
+        ep.progress,
+        floor(extract(epoch FROM clock_timestamp()-e.enrolled_at)/86400)::integer,
+        floor(extract(epoch FROM clock_timestamp()-greatest(e.enrolled_at,lp.last_lesson,att.last_attempt))/86400)::integer,
+        coalesce(adj.score,att.best),adj.attendance
+        """;
+    private const string FactorSource = """
+        FROM saai.enrollments e
+        JOIN saai.users u ON u.id=e.user_id AND u.active AND u.role='Student'
+        JOIN saai.v_enrollment_progress ep ON ep.id=e.id
+        LEFT JOIN LATERAL(SELECT max(p.completed_at) AS last_lesson FROM saai.lesson_progress p JOIN saai.lessons l ON l.id=p.lesson_id
+            JOIN saai.modules m ON m.id=l.module_id WHERE p.user_id=e.user_id AND m.course_id=e.course_id) lp ON true
+        LEFT JOIN LATERAL(SELECT max(t.submitted_at) AS last_attempt,max(t.score) AS best FROM saai.attempts t
+            JOIN saai.assessments a ON a.id=t.assessment_id WHERE t.user_id=e.user_id AND a.course_id=e.course_id) att ON true
+        LEFT JOIN LATERAL(SELECT score,attendance FROM saai.academic_adjustments WHERE user_id=e.user_id AND course_id=e.course_id
+            ORDER BY created_at DESC,id LIMIT 1) adj ON true
+        """;
+    private static RiskFactors ReadFactors(NpgsqlDataReader r, int first) => new(r.GetDecimal(first), Math.Max(r.GetInt32(first + 1), 0),
+        Math.Max(r.GetInt32(first + 2), 0), r.IsDBNull(first + 3) ? null : r.GetDecimal(first + 3),
+        r.IsDBNull(first + 4) ? null : r.GetDecimal(first + 4));
+
+    public Task<IReadOnlyList<RiskRow>> RiskFactors(Guid actor, Guid course, CancellationToken ct) => db.Read<IReadOnlyList<RiskRow>>(async c =>
+    {
+        await LearningRepository.DemandManage(c, actor, course, ct);
+        await using var cmd = Database.Command(c, $"""
+            SELECT u.id,u.name,u.registration_number,{FactorColumns}
+            {FactorSource}
+            WHERE e.course_id=$1
+            """, course);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        List<RiskRow> result = [];
+        while (await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), ReadFactors(r, 3)));
+        return result;
+    }, ct);
+
+    // Visão geral: fatores de todas as disciplinas gerenciáveis numa única consulta e conclusões de atividades por
+    // semana ISO (segunda-feira), das mais antigas para as mais recentes, incluindo semanas sem conclusões.
+    public Task<OverviewSource> Overview(Guid actor, int weeks, CancellationToken ct) => db.Read(async c =>
+    {
+        List<OverviewRow> rows = [];
+        await using (var cmd = Database.Command(c, $"""
+            SELECT u.id,s.id,s.title,{FactorColumns}
+            {FactorSource}
+            JOIN saai.courses s ON s.id=e.course_id
+            WHERE saai.fn_can_manage_course($1,s.id)
+            """, actor))
+        {
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) rows.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), ReadFactors(r, 3)));
+        }
+        List<WeeklyCount> completions = [];
+        await using (var cmd = Database.Command(c, """
+            WITH weeks AS (
+                SELECT generate_series(date_trunc('week',now())-($2::integer-1)*interval '1 week',date_trunc('week',now()),interval '1 week') AS w
+            ), done AS (
+                SELECT p.completed_at FROM saai.lesson_progress p JOIN saai.lessons l ON l.id=p.lesson_id
+                JOIN saai.modules m ON m.id=l.module_id
+                WHERE saai.fn_can_manage_course($1,m.course_id) AND p.completed_at>=(SELECT min(w) FROM weeks)
+            )
+            SELECT w::date,(SELECT count(*) FROM done WHERE completed_at>=w AND completed_at<w+interval '1 week')::integer
+            FROM weeks ORDER BY w
+            """, actor, weeks))
+        {
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) completions.Add(new(r.GetFieldValue<DateOnly>(0), r.GetInt32(1)));
+        }
+        return new OverviewSource(rows, completions);
+    }, ct);
+
     public Task<ProfileDto> Profile(Guid user, CancellationToken ct) => db.Read(async c =>
     {
         await using var cmd = Database.Command(c, """

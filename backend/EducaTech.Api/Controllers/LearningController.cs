@@ -28,6 +28,11 @@ public sealed class LearningController(ILearningRepository repository, LearningS
     }
     [HttpGet("courses/{id:guid}/lessons")]
     public async Task<ActionResult<IReadOnlyList<LessonDto>>> Lessons(Guid id, CancellationToken ct) => Ok(await repository.Lessons(Actor, id, Staff, ct));
+    [HttpGet("lessons/{id:guid}")]
+    public async Task<ActionResult<LessonDetailDto>> Lesson(Guid id, CancellationToken ct)
+    {
+        var result = await repository.Lesson(Actor, id, Staff, ct); return result is null ? NotFound() : Ok(result);
+    }
     [HttpPost("courses/{id:guid}/lessons"), Authorize(Policy = "Staff")]
     public async Task<IActionResult> AddLesson(Guid id, LessonInput input, CancellationToken ct)
     {
@@ -42,6 +47,11 @@ public sealed class LearningController(ILearningRepository repository, LearningS
     public async Task<ActionResult<IReadOnlyList<EnrollmentDto>>> Enrollments(CancellationToken ct) => Ok(await repository.Enrollments(Actor, ct));
     [HttpPost("sync"), Authorize(Policy = "Student")]
     public async Task<ActionResult<SyncResult>> Sync(SyncRequest input, CancellationToken ct) => Ok(await service.Sync(Actor, input, ct));
+    [HttpDelete("lessons/{id:guid}/completion"), Authorize(Policy = "Student")]
+    public async Task<IActionResult> UndoCompletion(Guid id, CancellationToken ct)
+    {
+        await repository.UndoCompletion(Actor, id, ct); return NoContent();
+    }
     [HttpGet("courses/{id:guid}/assessments")]
     public async Task<ActionResult<IReadOnlyList<AssessmentSummary>>> Assessments(Guid id, CancellationToken ct) => Ok(await repository.Assessments(Actor, id, Staff, ct));
     [HttpGet("assessments/{id:guid}")]
@@ -53,6 +63,33 @@ public sealed class LearningController(ILearningRepository repository, LearningS
     public async Task<IActionResult> CreateAssessment(Guid id, AssessmentInput input, CancellationToken ct)
     {
         var result = await service.CreateAssessment(Actor, id, input, ct); return Created($"/api/v1/assessments/{result}", new { id = result });
+    }
+    [HttpPut("assessments/{id:guid}"), Authorize(Policy = "Staff")]
+    public async Task<IActionResult> ConfigureAssessment(Guid id, AssessmentConfigInput input, CancellationToken ct)
+    {
+        await service.ConfigureAssessment(Actor, id, input, ct); return NoContent();
+    }
+    // Banco de questões com gabarito: somente equipe com vínculo na disciplina.
+    [HttpGet("assessments/{id:guid}/questions"), Authorize(Policy = "Staff")]
+    public async Task<ActionResult<QuestionBankDto>> QuestionBank(Guid id, CancellationToken ct)
+    {
+        var result = await repository.QuestionBank(Actor, id, ct); return result is null ? NotFound() : Ok(result);
+    }
+    [HttpPost("assessments/{id:guid}/questions"), Authorize(Policy = "Staff")]
+    public async Task<IActionResult> AddQuestion(Guid id, QuestionInput input, CancellationToken ct)
+    {
+        var result = await service.SaveQuestion(Actor, id, null, input, ct); return Created($"/api/v1/assessments/{id}/questions", new { id = result });
+    }
+    // Editar cria uma nova versão; a anterior é arquivada e continua valendo para tentativas antigas.
+    [HttpPut("questions/{id:guid}"), Authorize(Policy = "Staff")]
+    public async Task<IActionResult> EditQuestion(Guid id, QuestionInput input, CancellationToken ct)
+    {
+        await service.SaveQuestion(Actor, null, id, input, ct); return NoContent();
+    }
+    [HttpDelete("questions/{id:guid}"), Authorize(Policy = "Staff")]
+    public async Task<IActionResult> ArchiveQuestion(Guid id, CancellationToken ct)
+    {
+        await repository.ArchiveQuestion(Actor, id, ct); return NoContent();
     }
     [HttpPost("assessments/{id:guid}/attempts"), Authorize(Policy = "Student")]
     public async Task<ActionResult<AttemptDto>> Submit(Guid id, SubmitAttemptRequest input, CancellationToken ct) =>

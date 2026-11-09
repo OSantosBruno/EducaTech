@@ -40,6 +40,9 @@ public sealed class Database(NpgsqlDataSource source)
         "23503" => new BusinessException("Registro relacionado não existe ou impede a alteração.", 409),
         "23514" or "22001" or "22P02" => new BusinessException("Dados inválidos."),
         "P0001" => new BusinessException(ex.MessageText, 409),
+        // Códigos próprios das procedures (ex.: sp_set_user_access): permissão negada e registro inexistente.
+        "ET403" => new BusinessException(ex.MessageText, 403),
+        "ET404" => new BusinessException(ex.MessageText, 404),
         "40001" or "40P01" => new BusinessException("Operação concorrente. Tente novamente.", 409),
         _ => ex
     };

@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import type { Session } from "./types";
+import type { PendingRegistration, Session } from "./types";
 
 const SESSION_KEY = "educatech.session.v1";
 const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
@@ -15,10 +15,12 @@ export const assetUrl = (path: string) => new URL(path, baseUrl).toString();
 export const onSessionExpired = (callback: () => void) => {
   onExpired = callback;
 };
+// `code` identifica casos que a interface trata de forma especial (ex.: "email_not_confirmed").
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
   ) {
     super(message);
   }
@@ -45,6 +47,7 @@ async function fetchJson<T>(
     throw new ApiError(
       data.title || "Não foi possível concluir a solicitação.",
       response.status,
+      typeof data.code === "string" ? data.code : undefined,
     );
   return data as T;
 }
@@ -61,14 +64,24 @@ export async function login(email: string, password: string) {
     await fetchJson<Session>("/auth/login", "POST", { email, password }),
   );
 }
-export async function register(name: string, email: string, password: string) {
-  return persist(
-    await fetchJson<Session>("/auth/register", "POST", {
-      name,
-      email,
-      password,
-    }),
-  );
+// Cadastro sempre devolve 202 sem sessão: a conta é ativada pelo link enviado por e-mail.
+export async function register(
+  name: string,
+  email: string,
+  password: string,
+): Promise<PendingRegistration> {
+  return fetchJson<PendingRegistration>("/auth/register", "POST", {
+    name,
+    email,
+    password,
+  });
+}
+// Respostas genéricas (202): o servidor não revela se o e-mail tem conta.
+export async function resendConfirmation(email: string) {
+  await fetchJson<unknown>("/auth/confirm-email/resend", "POST", { email });
+}
+export async function requestPasswordReset(email: string) {
+  await fetchJson<unknown>("/auth/password-reset", "POST", { email });
 }
 export async function refresh(): Promise<Session> {
   if (!refreshing)
@@ -130,6 +143,13 @@ export async function api<T>(
     }
     throw error;
   }
+}
+// Exclusão da própria conta (LGPD): anonimização imediata no servidor, confirmada pela senha.
+// No sucesso, a sessão guardada no aparelho é apagada (o servidor já revogou todas).
+export async function deleteAccount(password: string) {
+  await api<void>("/auth/delete-account", "POST", { password });
+  session = null;
+  await SecureStore.deleteItemAsync(SESSION_KEY);
 }
 export async function logout() {
   try {

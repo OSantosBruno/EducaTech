@@ -2,7 +2,7 @@ using EducaTech.Domain;
 
 namespace EducaTech.Application;
 
-public sealed class AcademicService(IAcademicRepository repository)
+public sealed class AcademicService(IAcademicRepository repository, RiskPolicy risk)
 {
     public static void ValidateProfile(ProfileInput input)
     {
@@ -53,4 +53,98 @@ public sealed class AcademicService(IAcademicRepository repository)
         if (input.EndsAt < input.StartsAt) throw new BusinessException("Fim deve ser posterior ao início.");
         return repository.CreateEvent(actor, input, ct);
     }
+    // Lista os alunos da disciplina do maior para o menor risco, com os motivos de cada pontuação (50 por página).
+    public async Task<IReadOnlyList<RiskDto>> Risk(Guid actor, Guid course, int page, CancellationToken ct) =>
+        (await repository.RiskFactors(actor, course, ct))
+            .Select(row =>
+            {
+                var result = risk.Evaluate(row.Factors);
+                return new RiskDto(row.UserId, row.StudentName, row.RegistrationNumber, row.Factors.Progress, row.Factors.DaysInactive,
+                    row.Factors.Score is { } score ? decimal.Round(score / 10m, 1) : null, row.Factors.Attendance,
+                    result.Points, result.Level.ToString().ToLowerInvariant(), result.Reasons);
+            })
+            .OrderByDescending(item => item.Points).ThenBy(item => item.StudentName, StringComparer.Ordinal)
+            .Skip((page - 1) * 50).Take(50)
+            .ToList();
+
+    public const int OverviewWeeks = 8;
+
+    // Números da equipe no escopo das disciplinas que pode gerenciar. O risco usa a mesma RiskPolicy da lista por disciplina.
+    public async Task<OverviewDto> Overview(Guid actor, CancellationToken ct)
+    {
+        var source = await repository.Overview(actor, OverviewWeeks, ct);
+        var rows = source.Rows.Select(row => (row, level: risk.Evaluate(row.Factors).Level)).ToList();
+        var scores = rows.Where(x => x.row.Factors.Score.HasValue).Select(x => x.row.Factors.Score!.Value).ToList();
+        var atRisk = rows
+            .GroupBy(x => (x.row.CourseId, x.row.CourseTitle))
+            .Select(g => new CourseRiskCount(g.Key.CourseId, g.Key.CourseTitle,
+                g.Count(x => x.level == RiskLevel.High), g.Count(x => x.level == RiskLevel.Medium)))
+            .Where(c => c.High + c.Medium > 0)
+            .OrderByDescending(c => c.High).ThenByDescending(c => c.Medium).ThenBy(c => c.CourseTitle, StringComparer.Ordinal)
+            .Take(5)
+            .ToList();
+        return new OverviewDto(
+            rows.Select(x => x.row.UserId).Distinct().Count(),
+            rows.Count,
+            rows.Count == 0 ? 0m : decimal.Round(rows.Average(x => x.row.Factors.Progress), 2),
+            scores.Count == 0 ? null : decimal.Round(scores.Average(), 2),
+            new RiskCounts(rows.Count(x => x.level == RiskLevel.High), rows.Count(x => x.level == RiskLevel.Medium),
+                rows.Count(x => x.level == RiskLevel.Low)),
+            source.CompletionsByWeek,
+            atRisk);
+    }
+}
+
+// Busca global: valida o termo e escapa os curingas do LIKE; a comparação sem acentos é feita no banco (fn_search_key).
+public sealed class SearchService(ISearchRepository repository)
+{
+    public const int Limit = 8;
+
+    public Task<SearchResultDto> Search(Guid actor, string? query, CancellationToken ct)
+    {
+        var term = query?.Trim() ?? "";
+        if (term.Length is < 2 or > 80) throw new BusinessException("Digite de 2 a 80 caracteres para buscar.");
+        var pattern = term.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+        return repository.Search(actor, pattern, Limit, ct);
+    }
+}
+
+// Notificações internas: 30 por página, mais recentes primeiro.
+public sealed class NotificationService(INotificationRepository repository)
+{
+    public const int PageSize = 30;
+
+    public Task<NotificationPage> Page(Guid user, int page, CancellationToken ct) =>
+        page is < 1 or > 10000 ? throw new BusinessException("Página deve estar entre 1 e 10000.") : repository.Page(user, page, PageSize, ct);
+
+    public Task MarkRead(Guid user, NotificationReadInput? input, CancellationToken ct)
+    {
+        var ids = input?.Ids;
+        if (ids is { Count: > 100 }) throw new BusinessException("Marque até 100 notificações por vez.");
+        return repository.MarkRead(user, ids is { Count: > 0 } ? ids.Distinct().ToList() : null, ct);
+    }
+}
+
+// Fórum por disciplina: valida o texto; permissões e moderação são conferidas no banco.
+public sealed class ForumService(IForumRepository repository)
+{
+    public Task<Guid> CreateTopic(Guid actor, Guid course, ForumTopicInput input, CancellationToken ct) =>
+        repository.CreateTopic(actor, course, Guard.Text(input.Title, 160, "Título"), Guard.Text(input.Body, 4000, "Mensagem"), ct);
+
+    public Task<Guid> Reply(Guid actor, Guid topic, ForumPostInput input, CancellationToken ct) =>
+        repository.Reply(actor, topic, Guard.Text(input.Body, 4000, "Mensagem"), ct);
+
+    public Task EditPost(Guid actor, Guid post, ForumPostInput input, CancellationToken ct) =>
+        repository.EditPost(actor, post, Guard.Text(input.Body, 4000, "Mensagem"), ct);
+
+    public Task HidePost(Guid actor, Guid post, ForumHideInput input, CancellationToken ct) =>
+        repository.HidePost(actor, post, Reason(input), ct);
+
+    public Task HideTopic(Guid actor, Guid topic, ForumHideInput input, CancellationToken ct) =>
+        repository.HideTopic(actor, topic, Reason(input), ct);
+
+    // Motivo opcional para o autor e obrigatório para a equipe (conferido na procedure).
+    private static string? Reason(ForumHideInput input) =>
+        string.IsNullOrWhiteSpace(input.Reason) ? null : Guard.Text(input.Reason, 300, "Motivo");
 }
