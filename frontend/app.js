@@ -6,6 +6,7 @@ import {
   logout,
   getSession,
   deleteAccount,
+  refreshUser,
 } from "./api.js?v=1.5";
 import {
   escape,
@@ -41,6 +42,17 @@ import {
   editForm,
   reasonForm,
 } from "./forum.js";
+import { renderRichText } from "./rich-text.js";
+import { cohortsPage, cohortPage, cohortAction, submitCohort } from "./cohorts.js";
+import { diaryPage, meetingPage, diaryAction, submitDiary } from "./diary.js";
+import { dependentsPage, dependentAction, submitDependent, leaveDependents } from "./dependents.js";
+import {
+  attachmentsSection,
+  mountAttachments,
+  resetAttachments,
+  attachmentAction,
+  submitAttachment,
+} from "./attachments.js";
 import {
   initSearch,
   openSearch,
@@ -213,7 +225,7 @@ function authScreen() {
   const register = authMode === "register";
   accountScreen(
     register ? "Criar conta" : "Entrar",
-    `<h1>${register ? "Faça parte da EducaTech" : "Bem-vindo de volta!"}</h1><p class="muted">${register ? "Sua jornada de conhecimento começa aqui." : "Entre na sua conta para continuar aprendendo."}</p><div class="tabs" role="tablist" aria-label="Acesso"><button role="tab" data-action="login-mode" aria-selected="${!register}">Entrar</button><button role="tab" data-action="register-mode" aria-selected="${register}">Criar conta</button></div>${authNotice ? `<p class="notice" role="status">${escape(authNotice)}</p>` : ""}<form class="form" id="auth-form">${register ? field("Nome completo", "name", "text", "", 'required maxlength="120" autocomplete="name"') : ""}${field("E-mail", "email", "email", "", 'required maxlength="254" autocomplete="username"' + (register ? ' aria-describedby="email-hint"' : ""))}${register ? '<small id="email-hint">Enviaremos um link para confirmar o e-mail antes do primeiro acesso. Se tiver um e-mail da instituição, use-o: o perfil é definido pelo domínio.</small>' : ""}<div class="password-group">${field("Senha", "password", "password", "", 'required maxlength="128" ' + (register ? 'minlength="15" autocomplete="new-password" aria-describedby="password-hint"' : 'autocomplete="current-password"'))}${passwordToggle}</div>${register ? `<small id="password-hint">${passwordHint}</small>${field("Confirmar senha", "confirmPassword", "password", "", 'required minlength="15" maxlength="128" autocomplete="new-password"')}<details><summary>Dados pessoais adicionais (opcionais)</summary><div class="content-block">${profileFields()}</div></details>` : '<a href="#recuperar">Esqueci minha senha</a>'}<p id="auth-error" class="notice error" role="alert" data-form-error hidden></p>${register ? "" : `<div id="auth-resend" class="resend-box" hidden>${button("Reenviar link de confirmação", "resend-confirmation", "", true)}<p id="auth-resend-status" role="status"></p></div>`}<button class="btn full" type="submit">${register ? "Criar minha conta" : "Entrar na minha conta"}</button></form><p class="auth-back"><a href="#cursos">Explorar disciplinas sem entrar</a></p>`,
+    `<h1>${register ? "Faça parte da EducaTech" : "Bem-vindo de volta!"}</h1><p class="muted">${register ? "Sua jornada de conhecimento começa aqui." : "Entre na sua conta para continuar aprendendo."}</p><div class="tabs" role="tablist" aria-label="Acesso"><button role="tab" data-action="login-mode" aria-selected="${!register}">Entrar</button><button role="tab" data-action="register-mode" aria-selected="${register}">Criar conta</button></div>${authNotice ? `<p class="notice" role="status">${escape(authNotice)}</p>` : ""}<form class="form" id="auth-form">${register ? field("Nome completo", "name", "text", "", 'required maxlength="120" autocomplete="name"') : ""}${field("E-mail", "email", "email", "", 'required maxlength="254" autocomplete="username"' + (register ? ' aria-describedby="email-hint"' : ""))}${register ? '<small id="email-hint">Enviaremos um link para confirmar o e-mail: alunos já podem estudar e confirmam para emitir certificados. Se tiver um e-mail da instituição, use-o: o perfil é definido pelo domínio.</small>' : ""}<div class="password-group">${field("Senha", "password", "password", "", 'required maxlength="128" ' + (register ? 'minlength="15" autocomplete="new-password" aria-describedby="password-hint"' : 'autocomplete="current-password"'))}${passwordToggle}</div>${register ? `<small id="password-hint">${passwordHint}</small>${field("Confirmar senha", "confirmPassword", "password", "", 'required minlength="15" maxlength="128" autocomplete="new-password"')}<details><summary>Dados pessoais adicionais (opcionais)</summary><div class="content-block">${profileFields()}</div></details>` : '<a href="#recuperar">Esqueci minha senha</a>'}<p id="auth-error" class="notice error" role="alert" data-form-error hidden></p>${register ? "" : `<div id="auth-resend" class="resend-box" hidden>${button("Reenviar link de confirmação", "resend-confirmation", "", true)}<p id="auth-resend-status" role="status"></p></div>`}<button class="btn full" type="submit">${register ? "Criar minha conta" : "Entrar na minha conta"}</button></form><p class="auth-back"><a href="#cursos">Explorar disciplinas sem entrar</a></p>`,
   );
 }
 const resendMessage =
@@ -246,13 +258,23 @@ async function confirmEmailScreen(token, run) {
     ? await confirmations.get(token)
     : "Link de confirmação inválido.";
   if (run !== generation) return;
-  history.replaceState(null, "", "#login");
+  // Com sessão aberta (aluno que já entrou), relê o usuário para o lembrete de confirmação sumir.
+  const signedIn = !failure && user() ? await refreshUser().then(() => true, () => false) : false;
+  if (run !== generation) return;
+  history.replaceState(null, "", signedIn ? "#inicio" : "#login");
   accountScreen(
     "Confirmação de e-mail",
     failure
       ? `<h1>Confirmação de e-mail</h1><p class="notice error" role="alert">${escape(failure)}</p><p class="muted">O link vale por 24 horas e só pode ser usado uma vez. Peça um novo link abaixo.</p>${resendForm()}<p class="auth-back">${button("Ir para o login", "go-login", "", true)}</p>`
-      : `<h1>Confirmação de e-mail</h1><p class="notice" role="status">E-mail confirmado! Agora você já pode entrar.</p>${button("Ir para o login", "go-login")}`,
+      : signedIn
+        ? `<h1>Confirmação de e-mail</h1><p class="notice" role="status">E-mail confirmado! Agora você já pode emitir certificados.</p>${button("Continuar estudando", "go-home")}`
+        : `<h1>Confirmação de e-mail</h1><p class="notice" role="status">E-mail confirmado! Agora você já pode entrar.</p>${button("Ir para o login", "go-login")}`,
   );
+}
+// Lembrete para aluno que ainda não confirmou o e-mail: a confirmação só é exigida para emitir certificados.
+function emailConfirmationCard(u, title) {
+  if (u?.role !== "Student" || u.emailConfirmed !== false) return "";
+  return `<section class="card content-block" aria-labelledby="email-confirmation-title"><h2 id="email-confirmation-title">${escape(title)}</h2><p class="muted">Você já pode estudar normalmente. A confirmação do e-mail só é necessária para emitir certificados: abra o link que enviamos para <strong>${escape(u.email)}</strong>. Os certificados já conquistados são emitidos assim que você confirmar.</p>${button("Reenviar link de confirmação", "resend-own-confirmation", "", true)}</section>`;
 }
 function newPasswordScreen(token) {
   // O token sai da barra de endereço (e do histórico) assim que a tela abre; fica só em memória.
@@ -323,17 +345,28 @@ async function catalog() {
       </div>
     </article>`;
   };
-  return `${head("Sua jornada acadêmica", "Disciplinas", "Explore as disciplinas e acompanhe seu progresso em cada uma.")}<div class="grid course-grid">${courseData.map(card).join("") || '<p class="card">Nenhuma disciplina disponível.</p>'}</div>${pager(coursePage, courseData.length, "courses")}${user() ? "" : '<aside class="card guest-notice" aria-label="Aviso para visitantes"><h2>Você está navegando como convidado</h2><p>Faça login ou cadastre-se para acessar as disciplinas e acompanhar seu progresso.</p><a class="btn" href="#login">Entrar na plataforma</a></aside>'}`;
+  return `${head("Sua jornada acadêmica", "Disciplinas", "Explore as disciplinas e acompanhe seu progresso em cada uma.", user()?.role === "Student" ? '<a class="btn secondary" href="#desempenho">Meu histórico</a>' : "")}<div class="grid course-grid">${courseData.map(card).join("") || '<p class="card">Nenhuma disciplina disponível.</p>'}</div>${pager(coursePage, courseData.length, "courses")}${user() ? "" : '<aside class="card guest-notice" aria-label="Aviso para visitantes"><h2>Você está navegando como convidado</h2><p>Faça login ou cadastre-se para acessar as disciplinas e acompanhar seu progresso.</p><a class="btn" href="#login">Entrar na plataforma</a></aside>'}`;
 }
 async function detail(id) {
-  const [lessons, assessments, enrollments, courses] = await Promise.all([
-    api(`/courses/${id}/lessons`),
-    api(`/courses/${id}/assessments`),
+  const uid = user().id;
+  const student = user().role === "Student";
+  const [enrollments, courses] = await Promise.all([
     api("/me/enrollments"),
     api("/courses"),
   ]);
-  const enrollment = enrollments.find((e) => e.courseId === id);
+  if (user()?.id !== uid) return "";
+  const enrollment = enrollments.find((e) => e.courseId === id && !e.cancelledAt);
   const course = courses.find((c) => c.id === id);
+  if (student && !enrollment) {
+    const rows = await api("/me/performance");
+    if (user()?.id !== uid) return "";
+    const previous = rows.find((r) => r.courseId === id);
+    return `${head("Disciplina", previous?.courseTitle || course?.title || "Disciplina", "É necessário ter uma matrícula ativa para acessar conteúdo, avaliações, turmas e fórum.")}<section class="card"><h2>${previous?.cancelledAt ? "Matrícula cancelada" : "Matricule-se para estudar"}</h2>${previous?.cancelledAt ? `<p>Cancelada em ${escape(new Date(previous.cancelledAt).toLocaleString("pt-BR"))}. Seu histórico, progresso, notas, tentativas e certificados estão preservados.</p><p>A rematrícula retoma o mesmo ciclo e limite de tentativas, sem readmissão automática em turmas.</p>` : "<p>A matrícula dá acesso às atividades da disciplina.</p>"}<div class="actions">${button(previous?.cancelledAt ? "Rematricular-me" : "Matricular-me", "open-course", id)}<a class="btn secondary" href="#desempenho">Meu histórico</a><a class="btn secondary" href="#cursos">Voltar às disciplinas</a></div></section>`;
+  }
+  const [lessons, assessments] = await Promise.all([
+    api(`/courses/${id}/lessons`),
+    api(`/courses/${id}/assessments`),
+  ]);
   const modules = Map.groupBy(lessons, (l) => l.moduleId);
   const next = lessons.find((l) => !l.completed && l.available);
   // Trilha da disciplina: cada atividade é um ponto ligado ao próximo (concluída, atual, disponível ou bloqueada).
@@ -355,18 +388,19 @@ async function detail(id) {
     const done = ls.filter((l) => l.completed).length;
     return `<section class="card unit-block" aria-labelledby="unit-${ls[0].moduleId}"><header class="unit-head"><div><h2 id="unit-${ls[0].moduleId}">Unidade ${ls[0].modulePosition}</h2><p>${escape(ls[0].moduleTitle)}</p></div><span class="pill">${done} de ${ls.length}</span></header><ol class="activity-list trail">${ls.map(step).join("")}</ol></section>`;
   };
-  const student = user().role === "Student";
-  const actions = `${student ? button(next ? `Continuar: ${escape(next.title)}` : "Continuar de onde parei", "continue-course", next?.id || "") + button(`${glyph("rotate-ccw")} Reiniciar disciplina`, "restart-course", id, true) : course?.canManage ? `<a class="btn" href="#gerenciar/${id}">Gerenciar atividades</a>` : ""}${enrollment || course?.canManage ? `<a class="btn secondary" href="#forum/${id}">${glyph("messages-square")} Fórum da disciplina</a>` : ""}${course?.canManage ? `<a class="btn secondary" href="#risco/${id}">${glyph("triangle-alert")} Alunos em risco</a>` : ""}`;
+  const actions = `${student && enrollment ? button(next ? `Continuar: ${escape(next.title)}` : "Continuar de onde parei", "continue-course", next?.id || "") + button(`${glyph("rotate-ccw")} Reiniciar disciplina`, "restart-course", id, true) + button("Cancelar matrícula", "cancel-enrollment", id, true) + '<a class="btn secondary" href="#desempenho">Meu histórico</a>' : course?.canManage ? `<a class="btn" href="#gerenciar/${id}">Gerenciar atividades</a>` : ""}${enrollment || course?.canManage ? `<a class="btn secondary" href="#forum/${id}">${glyph("messages-square")} Fórum da disciplina</a>` : ""}${enrollment || course?.canManage ? `<a class="btn secondary" href="#turmas/${id}">Turmas</a>` : ""}${course?.canManage ? `<a class="btn secondary" href="#risco/${id}">${glyph("triangle-alert")} Alunos em risco</a>` : ""}`;
   const header = `<header class="page-head course-head"><div class="course-head-title">${courseBadge(course, "large")}<div><p class="eyebrow">Disciplina</p><h1>${escape(course?.title || "Atividades da disciplina")}</h1><p class="muted">Siga a trilha: cada atividade concluída libera a próxima.</p></div></div><div class="actions">${actions}</div></header>`;
   return `${header}<div class="split course-layout"><section class="stack">${[...modules.values()].map(unit).join("") || '<p class="card">Nenhuma atividade cadastrada.</p>'}</section><aside class="stack">${enrollment ? `<section class="card"><h2>Seu progresso</h2><p class="metric"><strong>${percent(enrollment.progress)}</strong><span>${enrollment.completedLessons} de ${enrollment.totalLessons} atividades</span></p><progress max="100" value="${enrollment.progress}" aria-label="Progresso em ${escape(enrollment.courseTitle)}"></progress><p class="muted">Ciclo de estudo ${enrollment.learningCycle} · nível ${medal(enrollment.progress).toLowerCase()}</p></section>` : ""}<section class="card"><h2>${glyph("clipboard-list")} Avaliações</h2>${assessments.map((a) => `<div class="content-block"><h3>${escape(a.title)}</h3><p class="muted">${a.questions} questões, correção automática</p><div class="actions">${a.available ? `<a class="btn small" href="#avaliacao/${a.id}">Abrir avaliação</a>` : `<button class="btn secondary" disabled>${glyph("lock")} Conclua as atividades anteriores</button>`}${course?.canManage ? `<a class="btn small secondary" href="#banco/${a.id}">Banco de questões<span class="sr-only"> — ${escape(a.title)}</span></a>` : ""}</div></div>`).join("") || '<p class="muted">Nenhuma avaliação cadastrada.</p>'}</section></aside></div>`;
 }
 // Tela própria da atividade: conteúdo completo, anterior e próxima, e conclusão pelo aluno.
-async function lessonPage(id) {
+async function lessonPage(id, run) {
+  const uid = user().id;
   const student = user().role === "Student";
   const [l, enrollments] = await Promise.all([
     api(`/lessons/${id}`),
     student ? api("/me/enrollments") : [],
   ]);
+  if (run !== generation || user()?.id !== uid) return "";
   lessonDetail = l;
   const status = l.completed
     ? "Concluída"
@@ -391,22 +425,26 @@ async function lessonPage(id) {
   const focusBar = enrollment
     ? `<div class="focus-bar"><span>${escape(l.courseTitle)}</span><progress max="100" value="${enrollment.progress}" aria-label="Progresso em ${escape(l.courseTitle)}"></progress><span>${percent(enrollment.progress)}</span></div>`
     : "";
-  return `<nav class="breadcrumb" aria-label="Trilha de navegação"><a href="#inicio">Início</a><span aria-hidden="true">›</span><a href="#cursos">Disciplinas</a><span aria-hidden="true">›</span><a href="#curso/${l.courseId}">${escape(l.courseTitle)}</a><span aria-hidden="true">›</span><span aria-current="page">${escape(l.title)}</span></nav>${focusBar}${head(`Unidade ${l.modulePosition} · ${l.moduleTitle}`, l.title, `Situação: ${status}`)}<article class="card lesson-page">${l.available ? `<div class="lesson-content">${escape(l.content)}</div>` : `<p class="notice">${escape(locked)}</p>`}${actions ? `<div class="lesson-actions">${actions}</div>` : ""}</article><nav class="lesson-pager" aria-label="Navegação entre atividades">${l.previousId ? `<a class="btn secondary" href="#atividade/${l.previousId}" rel="prev">‹ Atividade anterior</a>` : "<span></span>"}${l.nextId ? `<a class="btn secondary" href="#atividade/${l.nextId}" rel="next">Próxima atividade ›</a>` : `<a class="btn secondary" href="#curso/${l.courseId}">Voltar à disciplina ›</a>`}</nav>`;
+  return `<nav class="breadcrumb" aria-label="Trilha de navegação"><a href="#inicio">Início</a><span aria-hidden="true">›</span><a href="#cursos">Disciplinas</a><span aria-hidden="true">›</span><a href="#curso/${l.courseId}">${escape(l.courseTitle)}</a><span aria-hidden="true">›</span><span aria-current="page">${escape(l.title)}</span></nav>${focusBar}${head(`Unidade ${l.modulePosition} · ${l.moduleTitle}`, l.title, `Situação: ${status}`)}<article class="card lesson-page">${l.available ? `<div class="lesson-content">${renderRichText(l.content, l.contentFormat, l.contentHtml)}</div>` : `<p class="notice">${escape(locked)}</p>`}${actions ? `<div class="lesson-actions">${actions}</div>` : ""}</article>${l.available ? attachmentsSection(l.id) : ""}<nav class="lesson-pager" aria-label="Navegação entre atividades">${l.previousId ? `<a class="btn secondary" href="#atividade/${l.previousId}" rel="prev">‹ Atividade anterior</a>` : "<span></span>"}${l.nextId ? `<a class="btn secondary" href="#atividade/${l.nextId}" rel="next">Próxima atividade ›</a>` : `<a class="btn secondary" href="#curso/${l.courseId}">Voltar à disciplina ›</a>`}</nav>`;
 }
 async function assessment(id, run) {
+  const uid = user().id;
   const student = user().role === "Student";
   // Aluno abre (ou retoma) a sessão antes: o GET só traz as questões sorteadas para essa sessão.
   // A equipe vê a prévia de todas as questões ativas, sem iniciar sessão.
   const session = student
     ? await api(`/assessments/${id}/sessions`, { method: "POST" })
     : null;
+  if (run !== generation || user()?.id !== uid) return "";
   const [data, courses] = await Promise.all([
     api(`/assessments/${id}`),
     api("/courses"),
   ]);
   const course = courses.find((c) => c.id === data.courseId);
-  if (run !== generation) return "";
+  if (run !== generation || user()?.id !== uid) return "";
   quiz = {
+    uid,
+    run,
     data,
     session,
     index: 0,
@@ -416,13 +454,15 @@ async function assessment(id, run) {
     operationId: session?.id || crypto.randomUUID(),
     saving: Promise.resolve(),
     busy: false,
+    checking: null,
+    stateBlocked: false,
     offset: session ? new Date(session.serverTime).getTime() - Date.now() : 0,
   };
   // A sessão aberta é a tentativa atual: as já enviadas mais esta. Ao esgotar, o servidor recusa abrir outra.
   const summary = student
     ? `Tentativa ${data.attemptsUsed + 1} de ${data.maxAttempts} · ${data.questions.length} questões · ${data.timeLimitMinutes} minutos · vale a maior nota.`
     : `Prévia de ${data.questions.length} questões ativas · ${data.drawCount ? `${data.drawCount} sorteadas por aluno` : "todas em cada tentativa"} · ${data.timeLimitMinutes} minutos · ${data.maxAttempts} ${data.maxAttempts === 1 ? "tentativa" : "tentativas"} por aluno.`;
-  return `<nav class="breadcrumb" aria-label="Trilha de navegação"><a href="#inicio">Início</a><span aria-hidden="true">›</span><a href="#cursos">Disciplinas</a><span aria-hidden="true">›</span><a href="#curso/${data.courseId}">${escape(course?.title || "Disciplina")}</a><span aria-hidden="true">›</span><span aria-current="page">${escape(data.title)}</span></nav>${head("Quiz de fixação", data.title, summary)}<form id="attempt-form" class="quiz-grid"><section class="card" id="quiz-question"></section><aside class="card quiz-sidebar"><h2>Mapa de questões</h2><div id="quiz-map" class="quiz-map"></div><div class="actions">${button("← Anterior", "quiz-prev", "", true)}${button("Próxima →", "quiz-next", "", true)}</div><p>Tempo restante <strong id="quiz-timer" role="timer">—</strong></p><p id="quiz-save-status" aria-live="polite" class="muted">Respostas salvas durante a avaliação.</p>${session ? '<button class="btn danger full" type="submit">Enviar avaliação</button>' : `<p class="notice">Visualização da equipe. Apenas alunos podem enviar respostas.</p>${course?.canManage ? `<a class="btn secondary full" href="#banco/${data.id}">Banco de questões</a>` : ""}`}</aside></form>`;
+  return `<nav class="breadcrumb" aria-label="Trilha de navegação"><a href="#inicio">Início</a><span aria-hidden="true">›</span><a href="#cursos">Disciplinas</a><span aria-hidden="true">›</span><a href="#curso/${data.courseId}">${escape(course?.title || "Disciplina")}</a><span aria-hidden="true">›</span><span aria-current="page">${escape(data.title)}</span></nav>${head("Quiz de fixação", data.title, summary)}<form id="attempt-form" class="quiz-grid"><section class="card" id="quiz-question"></section><aside class="card quiz-sidebar"><h2>Mapa de questões</h2><div id="quiz-map" class="quiz-map"></div><div class="actions">${button("← Anterior", "quiz-prev", "", true)}${button("Próxima →", "quiz-next", "", true)}</div><p>Tempo restante <strong id="quiz-timer" role="timer">—</strong></p><p id="quiz-save-status" aria-live="polite" class="muted">Respostas salvas durante a avaliação.</p><div id="quiz-session-status" aria-live="polite"></div>${session ? '<button class="btn danger full" type="submit">Enviar avaliação</button>' : `<p class="notice">Visualização da equipe. Apenas alunos podem enviar respostas.</p>${course?.canManage ? `<a class="btn secondary full" href="#banco/${data.id}">Banco de questões</a>` : ""}`}</aside></form>`;
 }
 // Texto da alternativa com a letra exibida ao aluno (a ordem pode ter sido embaralhada).
 function optionLabel(question, optionId) {
@@ -466,6 +506,83 @@ async function questionBank(id) {
 function questionEditForm(q) {
   return `<form class="question-form form content-block" data-id="${q.id}" aria-label="Editar questão"><p class="notice">Salvar cria a versão ${q.version + 1} desta questão. Tentativas e notas já registradas não mudam.</p>${questionFields("edit-", q)}<p class="notice error" role="alert" data-form-error hidden></p><div class="actions"><button class="btn" type="submit">Salvar nova versão</button>${button("Cancelar edição", "cancel-question", q.id, true)}</div></form>`;
 }
+function isCurrentQuiz(current) {
+  return !!current && quiz === current && current.uid === user()?.id && current.run === generation;
+}
+function quizExpired(current) {
+  return new Date(current.session.deadline).getTime() <= Date.now() + current.offset;
+}
+function updateQuizControls(current) {
+  if (!isCurrentQuiz(current)) return;
+  showQuizQuestion();
+  const submit = document.querySelector("#attempt-form [type=submit]");
+  if (submit) submit.disabled = current.busy || current.stateBlocked || !!current.checking;
+}
+function quizStateNotice(current, message, retry = false) {
+  if (!isCurrentQuiz(current)) return;
+  const output = document.querySelector("#quiz-session-status");
+  if (output)
+    output.innerHTML = message
+      ? `<p class="notice" role="status">${escape(message)}</p>${retry ? button("Verificar sessão e tentar novamente", "quiz-session-retry", "", true) : ""}`
+      : "";
+}
+async function checkQuizSession(current) {
+  if (!isCurrentQuiz(current) || !current.session) return false;
+  if (current.checking) return current.checking;
+  current.stateBlocked = true;
+  quizStateNotice(current, "Verificando o estado da avaliação…");
+  const checking = (async () => {
+    try {
+      if (!isCurrentQuiz(current)) return false;
+      /** @type {import("./api.js").PersonalDataAssessmentSession} */
+      const state = await api(`/assessment-sessions/${current.session.id}`);
+      if (!isCurrentQuiz(current)) return false;
+      if (state.closedAt !== null) {
+        clearInterval(quizTimer);
+        quiz = null;
+        const form = document.querySelector("#attempt-form");
+        if (form) {
+          form.innerHTML = '<article class="card" tabindex="-1"><h2>Sessão de avaliação encerrada</h2><p class="notice" role="status">Esta sessão foi encerrada. Consulte seu histórico para verificar as avaliações registradas. Nenhuma nota foi criada por esta consulta.</p><a class="btn" href="#desempenho">Ver meu histórico</a></article>';
+          form.querySelector("article").focus();
+        }
+        return false;
+      }
+      current.session.deadline = state.deadline;
+      current.stateBlocked = false;
+      quizStateNotice(current, "");
+      return true;
+    } catch (error) {
+      if (isCurrentQuiz(current))
+        quizStateNotice(current, `Não foi possível confirmar o estado da avaliação. As ações estão bloqueadas até uma nova verificação. ${error.message}`, true);
+      return false;
+    } finally {
+      if (isCurrentQuiz(current)) {
+        current.checking = null;
+        updateQuizControls(current);
+      }
+    }
+  })();
+  current.checking = checking;
+  updateQuizControls(current);
+  return checking;
+}
+async function resumeQuizSession() {
+  const current = quiz;
+  if (!current?.session || current.busy || !isCurrentQuiz(current)) return;
+  try {
+    if (!await checkQuizSession(current) || !isCurrentQuiz(current)) return;
+    if (quizExpired(current)) {
+      await finishQuiz(true);
+    } else {
+      clearInterval(quizTimer);
+      quizTimer = setInterval(tickQuiz, 1000);
+      tickQuiz();
+      updateQuizControls(current);
+    }
+  } catch (error) {
+    if (isCurrentQuiz(current)) toast(error.message);
+  }
+}
 function showQuizQuestion() {
   if (!quiz || !document.querySelector("#quiz-question")) return;
   const q = quiz.data.questions[quiz.index];
@@ -476,16 +593,17 @@ function showQuizQuestion() {
     return;
   }
   document.querySelector("#quiz-question").innerHTML =
-    `<div class="quiz-progress"><progress max="${total}" value="${quiz.index + 1}" aria-label="Questão ${quiz.index + 1} de ${total}"></progress><div class="progress-label"><span class="badge">Questão ${quiz.index + 1} de ${total}</span><span>Valor: <strong>${(10 / total).toFixed(1)}</strong> ponto(s)</span></div></div><fieldset class="question"><legend>${escape(q.prompt)}</legend>${q.imagePath?.startsWith("/assets/") ? `<img class="quiz-image" src="${escape(q.imagePath)}" alt="${escape(q.imageAlt)}">` : ""}${q.options.map((o, i) => `<label class="option ${quiz.answers.get(q.id) === o.id ? "selected" : ""}"><input type="radio" name="answer" data-quiz-question="${q.id}" value="${o.id}" ${quiz.answers.get(q.id) === o.id ? "checked" : ""} ${!quiz.session || quiz.busy ? "disabled" : ""}><span><small>Alternativa ${String.fromCharCode(65 + i)}</small>${escape(o.text)}</span></label>`).join("")}</fieldset>`;
+    `<div class="quiz-progress"><div class="progress-label"><span class="badge">Questão ${quiz.index + 1} de ${total}</span><span>Valor: <strong>${(10 / total).toFixed(1)}</strong> ponto(s)</span></div><progress max="${total}" value="${quiz.index + 1}" aria-label="Questão ${quiz.index + 1} de ${total}"></progress></div><fieldset class="question"><legend>${escape(q.prompt)}</legend>${q.imagePath?.startsWith("/assets/") ? `<img class="quiz-image" src="${escape(q.imagePath)}" alt="${escape(q.imageAlt)}">` : ""}${q.options.map((o, i) => `<label class="option ${quiz.answers.get(q.id) === o.id ? "selected" : ""}"><input type="radio" name="answer" data-quiz-question="${q.id}" value="${o.id}" ${quiz.answers.get(q.id) === o.id ? "checked" : ""} ${!quiz.session || quiz.busy || quiz.stateBlocked || quiz.checking ? "disabled" : ""}><span><small>Alternativa ${String.fromCharCode(65 + i)}</small>${escape(o.text)}</span></label>`).join("")}</fieldset>`;
   document.querySelector("#quiz-map").innerHTML = quiz.data.questions
     .map(
       (q, i) =>
-        `<button type="button" class="quiz-map-btn ${i === quiz.index ? "current" : ""} ${quiz.answers.has(q.id) ? "answered" : ""}" data-action="quiz-goto" data-id="${i}" aria-label="Ir para questão ${i + 1}" ${i === quiz.index ? 'aria-current="step"' : ""}>${i + 1}</button>`,
+        `<button type="button" class="quiz-map-btn ${i === quiz.index ? "current" : ""} ${quiz.answers.has(q.id) ? "answered" : ""}" data-action="quiz-goto" data-id="${i}" aria-label="Ir para questão ${i + 1}" ${i === quiz.index ? 'aria-current="step"' : ""} ${quiz.busy || quiz.stateBlocked || quiz.checking ? "disabled" : ""}>${i + 1}</button>`,
     )
     .join("");
-  document.querySelector("[data-action=quiz-prev]").disabled = quiz.index === 0;
+  document.querySelector("[data-action=quiz-prev]").disabled =
+    quiz.index === 0 || quiz.busy || quiz.stateBlocked || !!quiz.checking;
   document.querySelector("[data-action=quiz-next]").disabled =
-    quiz.index === quiz.data.questions.length - 1;
+    quiz.index === quiz.data.questions.length - 1 || quiz.busy || quiz.stateBlocked || !!quiz.checking;
 }
 function tickQuiz() {
   if (!quiz?.session || !document.querySelector("#quiz-timer")) return;
@@ -498,13 +616,14 @@ function tickQuiz() {
   );
   document.querySelector("#quiz-timer").textContent =
     `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
-  if (remaining === 0 && !quiz.busy)
+  if (remaining === 0 && !quiz.busy && !quiz.stateBlocked && !quiz.checking)
     finishQuiz(true).catch((error) => toast(error.message));
 }
 async function finishQuiz(automatic = false) {
   const current = quiz;
-  if (!current?.session || current.busy) return;
+  if (!current?.session || !isCurrentQuiz(current) || current.busy || current.stateBlocked || current.checking) return;
   current.busy = true;
+  updateQuizControls(current);
   if (
     !automatic &&
     !(await confirmAction(
@@ -514,36 +633,58 @@ async function finishQuiz(automatic = false) {
     ))
   ) {
     current.busy = false;
+    updateQuizControls(current);
     return;
   }
-  if (quiz !== current) return;
+  if (!isCurrentQuiz(current)) return;
   clearInterval(quizTimer);
   try {
     await current.saving;
+    if (!isCurrentQuiz(current)) return;
+    if (current.checking && !await current.checking) return;
+    if (!isCurrentQuiz(current) || current.stateBlocked) return;
     const result = await api(`/assessments/${current.data.id}/attempts`, {
       method: "POST",
       body: {
         operationId: current.operationId,
         sessionId: current.session.id,
-        answers: [...current.answers].map(([questionId, optionId]) => ({
+        answers: automatic || quizExpired(current) ? [] : [...current.answers].map(([questionId, optionId]) => ({
           questionId,
           optionId,
         })),
       },
     });
-    if (quiz !== current) return;
+    if (!isCurrentQuiz(current)) return;
+    quiz = null;
     document.querySelector("#attempt-form").innerHTML =
       `<article class="card quiz-result" tabindex="-1"><span class="result-icon" aria-hidden="true">${glyph("circle-check")}</span><p class="eyebrow">Avaliação concluída</p><h2>Mais um passo na sua jornada!</h2><p class="score">${result.score}<small> / 100</small></p><p>Nota: ${(result.score / 10).toFixed(1)} / 10</p><p>Sua nota foi registrada com sucesso.</p>${automatic ? "<p>O tempo foi encerrado. Foram consideradas as respostas salvas antes do prazo.</p>" : ""}<a class="btn" href="#desempenho">Ver meu desempenho</a></article>${reviewList(current.data.questions, result.review || [])}`;
     document.querySelector(".quiz-result").focus();
   } catch (error) {
-    current.busy = false;
+    if (!isCurrentQuiz(current)) return;
+    if (error.status === 409) {
+      const open = await checkQuizSession(current);
+      if (!isCurrentQuiz(current) || !open) return;
+      quizStateNotice(current, `O envio não foi confirmado. ${error.message}`, true);
+    } else {
+      quizStateNotice(current, `O envio não foi confirmado. ${error.message}`, true);
+    }
     throw error;
+  } finally {
+    if (isCurrentQuiz(current)) {
+      current.busy = false;
+      updateQuizControls(current);
+      if (!current.stateBlocked && !quizExpired(current)) {
+        clearInterval(quizTimer);
+        quizTimer = setInterval(tickQuiz, 1000);
+      }
+    }
   }
 }
 async function profile() {
-  const p = await api("/me/profile");
+  const [p, me] = await Promise.all([api("/me/profile"), refreshUser()]);
   const links = [
     ["meus-dados", "user", "Meus dados", "Dados pessoais e matrícula"],
+    ["dependentes", "users", "Meus dependentes", "Cadastro privado, sem acesso acadêmico"],
     ["desempenho", "chart-column", "Minhas notas e frequência", "Seu relatório de desempenho"],
     ["calendario", "calendar-days", "Calendário", "Agenda de atividades"],
     ["avisos", "megaphone", "Avisos", "Comunicados da instituição"],
@@ -563,21 +704,25 @@ async function profile() {
     .slice(0, 2)
     .join("");
   // A saída da conta fica só aqui (perfil e configurações), não na barra do topo.
-  return `${head("Perfil e configurações", p.name, `${roles[p.role]} · Matrícula: ${p.registrationNumber}`, button(`${glyph("log-out")} Sair da conta`, "logout", "", true))}<div class="profile-hero card"><span class="profile-avatar" aria-hidden="true">${escape(initials)}</span><div><h2>${escape(p.name)}</h2><p class="muted">${escape(p.email)}</p><span class="badge">${roles[p.role]}</span></div></div><div class="profile-grid">${links.map(([href, icon, title, sub]) => `<a href="#${href}" class="card profile-menu-item">${glyph(icon, "tile-icon")}<div><h2>${title}</h2><p>${sub}</p></div>${glyph("chevron-right", "tile-chevron")}</a>`).join("")}</div>${preferencesSection()}`;
+  return `${head("Perfil e configurações", p.name, `${roles[p.role]} · Matrícula: ${p.registrationNumber}`, button(`${glyph("log-out")} Sair da conta`, "logout", "", true))}<div class="profile-hero card"><span class="profile-avatar" aria-hidden="true">${escape(initials)}</span><div><h2>${escape(p.name)}</h2><p class="muted">${escape(p.email)}</p><span class="badge">${roles[p.role]}</span></div></div>${emailConfirmationCard(me, "Confirmação de e-mail")}<div class="profile-grid">${links.map(([href, icon, title, sub]) => `<a href="#${href}" class="card profile-menu-item">${glyph(icon, "tile-icon")}<div><h2>${title}</h2><p>${sub}</p></div>${glyph("chevron-right", "tile-chevron")}</a>`).join("")}</div>${preferencesSection()}`;
 }
 async function personal() {
   const p = await api("/me/profile");
-  return `${head("Meu perfil", "Meus dados", `Matrícula ${p.registrationNumber} · ${roles[p.role]}`)}<form id="profile-form" class="card form"><p>E-mail de acesso: <strong>${escape(p.email)}</strong></p>${field("Nome completo", "name", "text", p.name, 'required maxlength="120"')}${profileFields(p)}<button class="btn" type="submit">Salvar meus dados</button></form><section class="card content-block" aria-labelledby="export-title"><h2 id="export-title">Cópia dos meus dados</h2><p class="muted">Pela LGPD, você pode baixar uma cópia de tudo o que a EducaTech guarda sobre você: cadastro, matrículas, desempenho, tentativas e certificados. O arquivo é gerado na hora, em formato JSON.</p>${button("Baixar meus dados", "export-data", "", true)}</section><section class="card content-block" aria-labelledby="delete-title"><h2 id="delete-title">Excluir minha conta</h2><p class="muted">A exclusão é imediata e não pode ser desfeita. Seu nome e e-mail são substituídos e CPF, telefone e endereço são apagados; você perde o acesso e o e-mail fica livre para um novo cadastro. Notas, tentativas e progresso continuam guardados sem identificação, para não alterar o histórico da turma. Certificados já emitidos mantêm seu nome, porque comprovam a conclusão. Baixe uma cópia dos seus dados antes, se quiser.</p><form id="delete-account-form" class="form">${field("Confirme com sua senha", "password", "password", "", 'required maxlength="128" autocomplete="current-password"')}<p class="notice error" role="alert" data-form-error hidden></p><button class="btn danger" type="submit">Excluir minha conta</button></form></section>`;
+  return `${head("Meu perfil", "Meus dados", `Matrícula ${p.registrationNumber} · ${roles[p.role]}`)}<form id="profile-form" class="card form"><p>E-mail de acesso: <strong>${escape(p.email)}</strong></p>${field("Nome completo", "name", "text", p.name, 'required maxlength="120"')}${profileFields(p)}<button class="btn" type="submit">Salvar meus dados</button></form><section class="card content-block" aria-labelledby="export-title"><h2 id="export-title">Cópia dos meus dados</h2><p class="muted">Pela LGPD, você pode baixar uma cópia dos seus dados: cadastro, histórico acadêmico, respostas e rascunhos de avaliações, seus próprios textos do fórum, certificados e notificações. O arquivo é gerado na hora, em formato JSON.</p>${button("Baixar meus dados", "export-data", "", true)}</section><section class="card content-block" aria-labelledby="delete-title"><h2 id="delete-title">Excluir minha conta</h2><p class="muted">A exclusão é imediata e não pode ser desfeita. Seu nome e e-mail são substituídos e CPF e contatos são apagados; você perde o acesso e o e-mail fica livre para um novo cadastro. Seus tópicos e mensagens do fórum são ocultados para os alunos, mas o conteúdo e as revisões continuam disponíveis à equipe autorizada. Ocultar um tópico também oculta a discussão nele. Notas, tentativas e progresso são preservados; certificados já emitidos mantêm seu nome. Portanto, não há anonimização integral do histórico. Baixe uma cópia dos seus dados antes, se quiser.</p><form id="delete-account-form" class="form">${field("Confirme com sua senha", "password", "password", "", 'required maxlength="128" autocomplete="current-password"')}<p class="notice error" role="alert" data-form-error hidden></p><button class="btn danger" type="submit">Excluir minha conta</button></form></section>`;
 }
 async function performance() {
-  const [rows, attempts] = await Promise.all([
+  const uid = user().id;
+  const [rows, attempts, enrollmentChanges] = await Promise.all([
     api("/me/performance"),
     api("/me/attempts"),
+    api("/me/enrollment-changes"),
   ]);
+  if (user()?.id !== uid) return "";
   const average = rows.length
     ? Math.round(rows.reduce((sum, r) => sum + r.progress, 0) / rows.length)
     : 0;
-  return `${head("Meu aprendizado", "Relatório de desempenho", "Notas, frequência, progresso e histórico de avaliações.")}<section class="card"><h2>Progresso médio</h2><p class="metric"><strong>${average}%</strong><span>em ${rows.length === 1 ? "1 disciplina" : `${rows.length} disciplinas`}</span></p><progress max="100" value="${average}" aria-label="Progresso médio"></progress></section><section class="card table-wrap content-block"><table><caption>Por disciplina</caption><thead><tr><th>Disciplina</th><th>Progresso</th><th>Nota (0–10)</th><th>Frequência</th><th>Nível</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${escape(r.courseTitle)}</td><td>${percent(r.progress)}</td><td>${r.grade ?? "Não avaliado"}</td><td>${r.attendance === null ? "Não informada" : r.attendance + "%"}</td><td>${medal(r.progress)}</td></tr>`).join("") || '<tr><td colspan="5">Matricule-se em uma disciplina para começar.</td></tr>'}</tbody></table></section><section class="card table-wrap content-block"><table><caption>Histórico de avaliações</caption><thead><tr><th>Data</th><th>Avaliação</th><th>Nota (0–10)</th></tr></thead><tbody>${attempts.map((a) => `<tr><td>${new Date(a.submittedAt).toLocaleString("pt-BR")}</td><td><a href="#avaliacao/${a.assessmentId}">Ver avaliação</a></td><td>${(a.score / 10).toFixed(1)}</td></tr>`).join("") || '<tr><td colspan="3">Nenhuma avaliação enviada.</td></tr>'}</tbody></table></section>`;
+  const kinds = { enrolled: "Matrícula realizada", cancelled: "Matrícula cancelada", reactivated: "Matrícula reativada" };
+  return `${head("Meu aprendizado", "Relatório de desempenho", "Notas, frequência, progresso e histórico preservados, inclusive de matrículas canceladas.")}<section class="card"><h2>Progresso médio</h2><p class="metric"><strong>${average}%</strong><span>em ${rows.length === 1 ? "1 disciplina" : `${rows.length} disciplinas`}</span></p><progress max="100" value="${average}" aria-label="Progresso médio"></progress></section><section class="card table-wrap content-block"><table><caption>Por disciplina</caption><thead><tr><th>Disciplina</th><th>Situação da matrícula</th><th>Progresso</th><th>Nota (0–10)</th><th>Frequência</th><th>Nível / ciclo</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${escape(r.courseTitle)}</td><td>${r.cancelledAt ? `<span class="badge">Cancelada</span><p>Em ${escape(new Date(r.cancelledAt).toLocaleString("pt-BR"))}</p>${user().role === "Student" ? button("Rematricular-me", "open-course", r.courseId, true) : ""}` : '<span class="badge">Ativa</span>'}</td><td>${percent(r.progress)}</td><td>${escape(r.grade ?? "Não avaliado")}</td><td>${r.attendance === null ? "Não informada" : escape(r.attendance) + "%"}</td><td>${medal(r.progress)} · Ciclo ${escape(r.learningCycle)}</td></tr>`).join("") || '<tr><td colspan="6">Matricule-se em uma disciplina para começar.</td></tr>'}</tbody></table><p class="muted">Rematricular retoma o mesmo progresso, ciclo e limite de tentativas. Não renova tentativas nem readmite automaticamente em turmas.</p></section><section class="card table-wrap content-block"><table><caption>Histórico de matrículas</caption><thead><tr><th>Data</th><th>Disciplina</th><th>Alteração</th></tr></thead><tbody>${enrollmentChanges.map((change) => `<tr><td>${escape(new Date(change.occurredAt).toLocaleString("pt-BR"))}</td><td>${escape(rows.find((r) => r.courseId === change.courseId)?.courseTitle || "Disciplina")}</td><td>${escape(kinds[change.kind])}</td></tr>`).join("") || '<tr><td colspan="3">Nenhuma matrícula registrada.</td></tr>'}</tbody></table></section><section class="card table-wrap content-block"><table><caption>Histórico de avaliações</caption><thead><tr><th>Data</th><th>Avaliação</th><th>Nota (0–10)</th></tr></thead><tbody>${attempts.map((a) => `<tr><td>${escape(new Date(a.submittedAt).toLocaleString("pt-BR"))}</td><td>Avaliação registrada <small>${escape(a.assessmentId)}</small></td><td>${(a.score / 10).toFixed(1)}</td></tr>`).join("") || '<tr><td colspan="3">Nenhuma avaliação enviada.</td></tr>'}</tbody></table><p class="muted">Consultar este histórico não inicia uma nova tentativa nem abre conteúdo de matrículas canceladas.</p></section>`;
 }
 async function notices() {
   const rows = await api("/announcements");
@@ -611,8 +756,8 @@ async function calendar() {
   )}</div></section><section class="stack content-block">${rows.map((e) => `<article class="card"><h2>${escape(e.title)}</h2><p>${new Date(e.startsAt).toLocaleString("pt-BR")} — ${new Date(e.endsAt).toLocaleString("pt-BR")}</p><p>${escape(e.description)}</p></article>`).join("") || '<p class="card">Nenhum evento neste mês.</p>'}${staff() ? `<form id="calendar-form" class="card form"><h2>Adicionar ao calendário</h2>${field("Título", "title", "text", "", 'required maxlength="160"')}<label class="field">Descrição<textarea name="description" required maxlength="2000"></textarea></label><div class="form-row">${field("Início", "startsAt", "datetime-local", "", "required")}${field("Fim", "endsAt", "datetime-local", "", "required")}</div><button class="btn" type="submit">Salvar evento</button></form>` : ""}</section>`;
 }
 async function certificates() {
-  const rows = await api("/me/certificates");
-  return `${head("Minhas conquistas", "Certificados", "Conclua as atividades e obtenha pelo menos 7 em cada avaliação da disciplina.")}<div class="grid">${rows.map((c) => `<article class="card certificate-card">${glyph("award", "tile-icon")}<h2>${escape(c.courseTitle)}</h2><p class="muted">${c.workloadHours} horas · ${date(c.issuedAt)}</p><a class="btn" href="#certificado/${c.id}">Visualizar e imprimir certificado</a></article>`).join("") || '<p class="card">Você ainda não possui certificados. Continue sua jornada de aprendizagem!</p>'}</div>`;
+  const [rows, me] = await Promise.all([api("/me/certificates"), refreshUser()]);
+  return `${head("Minhas conquistas", "Certificados", "Conclua as atividades e obtenha pelo menos 7 em cada avaliação da disciplina.")}${emailConfirmationCard(me, "Confirme seu e-mail para emitir certificados")}<div class="grid">${rows.map((c) => `<article class="card certificate-card">${glyph("award", "tile-icon")}<h2>${escape(c.courseTitle)}</h2><p class="muted">${c.workloadHours} horas · ${date(c.issuedAt)}</p><a class="btn" href="#certificado/${c.id}">Visualizar e imprimir certificado</a></article>`).join("") || '<p class="card">Você ainda não possui certificados. Continue sua jornada de aprendizagem!</p>'}</div>`;
 }
 async function certificate(id) {
   const c = await api(`/certificates/${id}`);
@@ -642,7 +787,7 @@ async function users() {
             "",
           )}</select></td><td><input type="checkbox" aria-label="Conta ativa: ${escape(u.name)}" ${u.active ? "checked" : ""} ${u.id === user().id ? "disabled" : ""}></td><td>${u.id === user().id ? "Sua conta" : `${u.pending ? button("Aprovar acesso", "approve-user", u.id) : ""}${button("Salvar", "save-user", u.id, true)}${button("Excluir conta", "anonymize-user", u.id, true)}`}</td></tr>`,
     )
-    .join("")}</tbody></table>${pager(userPage, data.length, "users")}</div><section class="card content-block"><h2>Domínios de e-mail</h2><p class="muted">O cadastro público usa o domínio do e-mail para definir o perfil inicial. Outros domínios entram como aluno. Toda conta nova só entra depois de confirmar o e-mail pelo link enviado. Coordenação e administração continuam sendo atribuídas manualmente.</p><form id="domains-form" class="form"><div id="domain-rows">${domains.map(domainRow).join("")}</div><small>Deixe o campo vazio para remover um domínio.</small><div class="actions">${button("Adicionar domínio", "add-domain", "", true)}<button class="btn" type="submit">Salvar domínios</button></div></form></section>`;
+    .join("")}</tbody></table>${pager(userPage, data.length, "users")}</div><section class="card content-block"><h2>Domínios de e-mail</h2><p class="muted">O cadastro público usa o domínio do e-mail para definir o perfil inicial. Outros domínios entram como aluno. Alunos entram logo após o cadastro e confirmam o e-mail pelo link enviado para poder emitir certificados; contas institucionais continuam dependendo da confirmação do e-mail e da aprovação para entrar. Coordenação e administração continuam sendo atribuídas manualmente.</p><form id="domains-form" class="form"><div id="domain-rows">${domains.map(domainRow).join("")}</div><small>Deixe o campo vazio para remover um domínio.</small><div class="actions">${button("Adicionar domínio", "add-domain", "", true)}<button class="btn" type="submit">Salvar domínios</button></div></form></section>`;
 }
 // Painel da equipe: números do escopo do usuário (disciplinas que ele pode gerenciar), risco e conclusões por semana.
 // Gráficos em SVG com atributos (a CSP não permite estilos inline) e descrição em texto para leitores de tela.
@@ -681,7 +826,7 @@ function information(path) {
   const faq = [
     [
       "Como faço minha matrícula na plataforma?",
-      "Na tela de acesso, escolha Criar conta e informe nome, e-mail e senha. Depois abra o link de confirmação que enviamos ao seu e-mail para ativar a conta. O perfil é definido pelo domínio do e-mail. Com a conta ativa, abra Disciplinas e selecione Acessar disciplina para se matricular.",
+      "Na tela de acesso, escolha Criar conta e informe nome, e-mail e senha. Alunos entram logo após o cadastro; abra o link de confirmação que enviamos ao seu e-mail para poder emitir certificados. O perfil é definido pelo domínio do e-mail. Contas institucionais só entram depois de confirmar o e-mail. Com a conta ativa, abra Disciplinas e selecione Acessar disciplina para se matricular.",
     ],
     [
       "Marquei uma atividade como feita por engano. E agora?",
@@ -723,7 +868,7 @@ function information(path) {
       paragraphs(
         "A <strong>EducaTech</strong> respeita a sua privacidade e está comprometida com a proteção dos dados pessoais de alunos, professores e demais usuários da plataforma.",
         "Nome e e-mail identificam sua conta. CPF, telefone, endereço, cidade, UF e CEP são opcionais e podem ser alterados em Meus dados. Progresso, notas, frequência e certificados são utilizados para matrícula, acompanhamento acadêmico, emissão de certificados e comunicação institucional, e ficam visíveis somente para a equipe autorizada.",
-        "Em conformidade com a <strong>Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018)</strong>, você pode baixar uma cópia dos seus dados e excluir sua conta em Meus dados. Na exclusão, nome, e-mail e contatos são removidos; notas, tentativas e progresso ficam guardados sem identificação, e certificados já emitidos mantêm o nome, porque comprovam a conclusão.",
+        "Pela <strong>Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018)</strong>, você pode baixar uma cópia dos seus dados e excluir sua conta em Meus dados. Na exclusão, nome e e-mail do cadastro são substituídos e os contatos são apagados. O histórico acadêmico é preservado e certificados já emitidos mantêm o nome; por isso, não há anonimização integral. Tópicos e mensagens do titular são ocultados para os alunos, mantendo conteúdo e revisões para a equipe autorizada.",
         "<strong>Indicadores de risco.</strong> Para oferecer apoio a tempo, a equipe da disciplina vê uma pontuação de risco de abandono ou reprovação calculada a partir de dias sem atividade, progresso, nota e frequência. A regra é simples e cada ponto tem o motivo exibido; ela não toma decisões sozinha nem altera notas, e só a equipe da disciplina a vê. Você pode pedir à coordenação a revisão dessa análise (LGPD, art. 20).",
         "As mensagens do fórum ficam visíveis para a turma e a equipe da disciplina. Mensagens ocultadas não são apagadas: o texto fica guardado para a equipe, com o motivo registrado.",
         "As senhas são armazenadas apenas em formato protegido (hash) e os ajustes de notas ficam registrados em auditoria. Os dados não são compartilhados com terceiros sem consentimento, salvo nos casos previstos em lei.",
@@ -749,6 +894,8 @@ function information(path) {
 
 async function render() {
   const run = ++generation;
+  const uid = user()?.id;
+  resetAttachments();
   clearInterval(quizTimer);
   quiz = null;
   closeDrawer();
@@ -761,6 +908,7 @@ async function render() {
       ? rawId
       : undefined;
   const path = rawPath || "inicio";
+  if (path !== "dependentes") leaveDependents();
   // Telas de acesso, fora da moldura principal. Os links dos e-mails trazem o token na URL.
   if (path === "login") {
     authScreen();
@@ -826,17 +974,27 @@ async function render() {
         "forum",
         "topico",
         "risco",
+        "turma",
+        "diario",
+        "aula",
       ].includes(path) &&
       !id
     )
+      throw new Error("Página não encontrada. Confira o endereço.");
+    if (path === "turmas" && rawId && !id)
       throw new Error("Página não encontrada. Confira o endereço.");
     const pages = {
       inicio: home,
       cursos: catalog,
       curso: () => detail(id),
+      turmas: () => cohortsPage(id),
+      turma: () => cohortPage(id),
+      diario: () => diaryPage(id),
+      aula: () => meetingPage(id),
       avaliacao: () => assessment(id, run),
       perfil: profile,
       "meus-dados": personal,
+      dependentes: () => dependentsPage(() => run === generation && user()?.id === uid),
       desempenho: performance,
       admin: () => administration(coursePage),
       gerenciar: () => manageActivities(id),
@@ -849,7 +1007,7 @@ async function render() {
       avisos: notices,
       certificados: certificates,
       certificado: () => certificate(id),
-      atividade: () => lessonPage(id),
+      atividade: () => lessonPage(id, run),
       banco: () => questionBank(id),
       forum: () => forumPage(id, forumListPage),
       topico: () => topicPage(id),
@@ -859,19 +1017,20 @@ async function render() {
       pages[path] ||
       (() => information(publicPaths.includes(path) ? path : "ajuda"))
     )();
-    if (run !== generation) return;
+    if (run !== generation || user()?.id !== uid) return;
     main.innerHTML = content;
     document.title = `EducaTech | ${main.querySelector("h1")?.textContent || "Aprendizagem"}`;
     main.focus({ preventScroll: true });
     clock();
+    if (path === "atividade") mountAttachments();
     if (path === "avaliacao") {
       showQuizQuestion();
       tickQuiz();
       quizTimer = setInterval(tickQuiz, 1000);
     }
   } catch (error) {
-    if (run === generation)
-      main.innerHTML = `<div class="notice error" role="alert">${escape(error.message)}</div><p><a href="#cursos">Voltar às disciplinas</a></p>`;
+    if (run === generation && user()?.id === uid)
+      main.innerHTML = `<div class="notice error" role="alert">${escape(error.message)}</div>${["turmas", "turma", "diario", "aula", "dependentes"].includes(path) ? `<div class="actions">${button("Tentar novamente", path === "dependentes" ? "dependent-retry" : path === "diario" || path === "aula" ? "diary-retry" : "cohort-retry", "", true)}</div>` : ""}<p><a href="#desempenho">Meu histórico</a> · <a href="#cursos">Voltar às disciplinas</a></p>`;
   }
 }
 function downloadCsv() {
@@ -896,13 +1055,60 @@ function downloadCsv() {
 }
 function saveFile(text, type, name) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.href = URL.createObjectURL(text instanceof Blob ? text : new Blob([text], { type }));
   link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  try {
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 }
 async function handleAction(target) {
   const { action, id } = target.dataset;
+  if (action.startsWith("dependent-")) {
+    await dependentAction(target, { render, confirmAction, toast });
+    return;
+  }
+  if (action === "cancel-enrollment") {
+    const actor = user();
+    const uid = actor?.id;
+    const studentId = target.dataset.user || uid;
+    const run = generation;
+    if (!actor || !UUID_PATTERN.test(studentId || "") || !UUID_PATTERN.test(id || ""))
+      throw new Error("Matrícula inválida. Atualize a página.");
+    if (!(actor.role === "Student" && studentId === uid) && !coordinator())
+      throw new Error("Seu perfil não pode cancelar esta matrícula.");
+    const self = studentId === uid;
+    if (!await confirmAction("Cancelar matrícula?", "O acesso ao conteúdo e ao fórum será bloqueado e os vínculos ativos com turmas serão encerrados. Histórico, progresso, notas, tentativas e certificados serão preservados. Uma rematrícula retoma o mesmo ciclo e limite de tentativas, sem readmissão automática em turmas.", "Cancelar matrícula")) return;
+    if (run !== generation || user()?.id !== uid) return;
+    try {
+      await api(`/academic/users/${studentId}/courses/${id}/enrollment`, { method: "DELETE" });
+    } catch (error) {
+      if (run === generation && user()?.id === uid) throw error;
+      return;
+    }
+    if (run !== generation || user()?.id !== uid) return;
+    clearInterval(quizTimer);
+    quiz = null;
+    lessonDetail = null;
+    resetAttachments();
+    if (self) navigate("cursos");
+    else await render();
+    toast("Matrícula cancelada. Histórico preservado em notas e frequência.");
+    return;
+  }
+  if (action.startsWith("attachment-")) {
+    await attachmentAction(target, { confirmAction, toast, saveFile });
+    return;
+  }
+  if (action.startsWith("diary-")) {
+    await diaryAction(target, { render, confirmAction, toast });
+    return;
+  }
+  if (action.startsWith("cohort-")) {
+    await cohortAction(target, { render, confirmAction, toast });
+    return;
+  }
   if (action === "menu") {
     document.querySelector("#drawer").showModal();
     return;
@@ -965,6 +1171,16 @@ async function handleAction(target) {
     navigate("login");
     return;
   }
+  if (action === "go-home") {
+    navigate("inicio");
+    return;
+  }
+  if (action === "resend-own-confirmation") {
+    // Reenvio para o e-mail da própria sessão; a resposta é sempre genérica.
+    await account("confirm-email/resend", { email: user().email });
+    toast("Se o seu e-mail ainda não foi confirmado, enviamos um novo link.");
+    return;
+  }
   if (action === "resend-confirmation") {
     // Usa o e-mail digitado no login; a resposta não revela se a conta existe.
     const email = document.querySelector("#auth-form input[name=email]");
@@ -1024,8 +1240,12 @@ async function handleAction(target) {
       navigate("login");
       return;
     }
+    if (!UUID_PATTERN.test(id || "")) throw new Error("Disciplina inválida.");
+    const uid = user().id;
+    const run = generation;
     if (user().role === "Student")
       await api(`/courses/${id}/enrollments`, { method: "POST" });
+    if (run !== generation || user()?.id !== uid) return;
     navigate(`curso/${id}`);
     return;
   }
@@ -1116,7 +1336,7 @@ async function handleAction(target) {
     if (
       await confirmAction(
         "Excluir esta conta?",
-        "A exclusão é imediata e não pode ser desfeita. Nome e e-mail são substituídos, CPF e contatos são apagados e as sessões são encerradas. Notas, tentativas e progresso ficam sem identificação; certificados já emitidos mantêm o nome. Use só a pedido do titular.",
+        "A exclusão é imediata e não pode ser desfeita. O cadastro é substituído, CPF e contatos são apagados e as sessões são encerradas. Os tópicos e mensagens do titular são ocultados para os alunos, mas preservados para a equipe autorizada. O histórico acadêmico e os certificados, com o nome da emissão, são mantidos. Use só a pedido do titular.",
         "Excluir conta",
       )
     ) {
@@ -1127,6 +1347,11 @@ async function handleAction(target) {
     return;
   }
   if (action.startsWith("quiz-")) {
+    if (action === "quiz-session-retry") {
+      await resumeQuizSession();
+      return;
+    }
+    if (!isCurrentQuiz(quiz) || quiz.busy || quiz.stateBlocked || quiz.checking) return;
     if (action === "quiz-prev") quiz.index = Math.max(0, quiz.index - 1);
     if (action === "quiz-next")
       quiz.index = Math.min(quiz.data.questions.length - 1, quiz.index + 1);
@@ -1192,6 +1417,7 @@ async function handleAction(target) {
     return;
   }
   if (action === "export-data") {
+    /** @type {import("./api.js").PersonalDataExport} */
     const data = await api("/me/export");
     saveFile(
       JSON.stringify(data, null, 2),
@@ -1223,6 +1449,18 @@ async function handleAction(target) {
     }
 }
 document.addEventListener("click", async (event) => {
+  // Saltar para o conteúdo não é uma navegação: preserve a rota, os formulários e a avaliação em andamento.
+  if (event.target.closest('a.skip[href="#main-content"]')) {
+    event.preventDefault();
+    const main = document.querySelector("#main-content");
+    if (main) {
+      main.focus({ preventScroll: true });
+      const top = main.getBoundingClientRect().top + window.scrollY;
+      const headerHeight = document.querySelector(".global-nav")?.getBoundingClientRect().height || 0;
+      window.scrollTo({ top: top - headerHeight, behavior: "instant" });
+    }
+    return;
+  }
   // O submenu "Gestão" fecha ao clicar fora dele ou ao escolher um destino.
   for (const group of document.querySelectorAll(".nav-group details[open]"))
     if (!group.contains(event.target) || event.target.closest("a"))
@@ -1238,6 +1476,7 @@ document.addEventListener("click", async (event) => {
     toast(error.message);
   } finally {
     target.disabled = false;
+    if (target.dataset.action?.startsWith("quiz-")) updateQuizControls(quiz);
   }
 });
 root.addEventListener("input", (event) => {
@@ -1256,7 +1495,7 @@ root.addEventListener("change", (event) => {
     savePreference(input);
     return;
   }
-  if (!input.matches("[data-quiz-question]") || !quiz?.session || quiz.busy)
+  if (!input.matches("[data-quiz-question]") || !quiz?.session || !isCurrentQuiz(quiz) || quiz.busy || quiz.stateBlocked || quiz.checking)
     return;
   const currentQuiz = quiz;
   currentQuiz.answers.set(input.dataset.quizQuestion, input.value);
@@ -1268,19 +1507,33 @@ root.addEventListener("change", (event) => {
   document.querySelector("#quiz-save-status").textContent =
     "Salvando resposta…";
   currentQuiz.saving = currentQuiz.saving
-    .then(() =>
-      api(`/assessment-sessions/${currentQuiz.session.id}/answers`, {
+    .then(async () => {
+      if (!isCurrentQuiz(currentQuiz)) return;
+      if (currentQuiz.checking && !await currentQuiz.checking) return;
+      if (!isCurrentQuiz(currentQuiz) || currentQuiz.stateBlocked) return;
+      await api(`/assessment-sessions/${currentQuiz.session.id}/answers`, {
         method: "PUT",
         body: { answers: [answer] },
-      }),
-    )
-    .then(() => {
-      if (quiz === currentQuiz && document.querySelector("#quiz-save-status"))
-        document.querySelector("#quiz-save-status").textContent =
-          "Resposta salva.";
+      });
+      if (isCurrentQuiz(currentQuiz) && document.querySelector("#quiz-save-status"))
+        document.querySelector("#quiz-save-status").textContent = "Resposta salva.";
     })
-    .catch((error) => {
+    .catch(async (error) => {
+      if (!isCurrentQuiz(currentQuiz)) return;
+      if (error.status === 409) {
+        const open = await checkQuizSession(currentQuiz);
+        if (!isCurrentQuiz(currentQuiz) || !open) return;
+      }
+      if (!isCurrentQuiz(currentQuiz)) return;
+      document.querySelector("#quiz-save-status").textContent =
+        `Resposta não confirmada: ${error.message}`;
       toast(`Resposta não confirmada: ${error.message}`);
+    })
+    .then(() => {
+      if (isCurrentQuiz(currentQuiz) && !currentQuiz.busy && !currentQuiz.stateBlocked && !currentQuiz.checking && quizExpired(currentQuiz))
+        finishQuiz(true).catch((error) => {
+          if (isCurrentQuiz(currentQuiz)) toast(error.message);
+        });
     });
 });
 root.addEventListener("submit", async (event) => {
@@ -1293,6 +1546,22 @@ root.addEventListener("submit", async (event) => {
   const formError = form.querySelector("[data-form-error]");
   if (formError) formError.hidden = true;
   try {
+    if (form.id === "dependent-form") {
+      await submitDependent(form, v, { render, toast });
+      return;
+    }
+    if (form.id === "attachment-form") {
+      await submitAttachment(form, data, { toast });
+      return;
+    }
+    if (form.id === "diary-meeting-form" || form.id === "diary-attendance-form") {
+      await submitDiary(form, v, { render, navigate, toast });
+      return;
+    }
+    if (form.id === "cohort-form" || form.id === "cohort-member-form") {
+      await submitCohort(form, v, { render, navigate, toast });
+      return;
+    }
     if (form.id === "auth-form") {
       if (authMode === "register" && v.password !== v.confirmPassword)
         throw new Error("As senhas não coincidem.");
@@ -1307,15 +1576,21 @@ root.addEventListener("submit", async (event) => {
           : { email: v.email, password: v.password };
       const result = await authenticate(authMode, body);
       if (result.pending) {
-        // Cadastro aceito: não há sessão até a confirmação do e-mail pelo link enviado.
+        // Cadastro pendente (conta institucional ou e-mail já cadastrado): sem sessão até confirmar o e-mail.
         authMode = "login";
         authNotice = result.message;
         authScreen();
         return;
       }
       authNotice = "";
+      const registered = authMode === "register";
+      authMode = "login";
       navigate("inicio");
-      toast(`Bem-vindo(a), ${result.user.name.split(" ")[0]}! ✅`);
+      toast(
+        registered
+          ? "Conta criada. Confirme seu e-mail para poder emitir certificados."
+          : `Bem-vindo(a), ${result.user.name.split(" ")[0]}! ✅`,
+      );
     } else if (form.id === "recover-form") {
       await account("password-reset", { email: v.email });
       const status = form.querySelector("#recover-status");
@@ -1347,21 +1622,21 @@ root.addEventListener("submit", async (event) => {
     } else if (form.id === "forum-topic-form") {
       const created = await api(`/courses/${form.dataset.id}/forum`, {
         method: "POST",
-        body: { title: v.title, body: v.body },
+        body: { title: v.title, body: v.body, contentFormat: v.contentFormat },
       });
       toast("Tópico publicado.");
       navigate(`topico/${created.id}`);
     } else if (form.id === "forum-reply-form") {
       await api(`/forum/topics/${form.dataset.id}/posts`, {
         method: "POST",
-        body: { body: v.body },
+        body: { body: v.body, contentFormat: v.contentFormat },
       });
       toast("Resposta publicada.");
       await render();
     } else if (form.matches(".forum-edit-form")) {
       await api(`/forum/posts/${form.dataset.id}`, {
         method: "PUT",
-        body: { body: v.body },
+        body: { body: v.body, contentFormat: v.contentFormat },
       });
       toast("Mensagem salva.");
       await render();
@@ -1385,7 +1660,7 @@ root.addEventListener("submit", async (event) => {
         toast("");
         authMode = "login";
         authNotice =
-          "Sua conta foi excluída. Os dados pessoais foram removidos da EducaTech.";
+          "Cadastro excluído. Suas publicações foram ocultadas e o histórico foi preservado conforme a política de privacidade.";
         navigate("login");
       }
     } else if (form.id === "course-form") {
@@ -1415,6 +1690,7 @@ root.addEventListener("submit", async (event) => {
           moduleTitle: form.dataset.moduleTitle || v.moduleTitle,
           title: v.title,
           content: v.content,
+          contentFormat: v.contentFormat,
           position: Number(v.position || 1),
           availableFrom: v.availableFrom
             ? new Date(v.availableFrom).toISOString()
@@ -1432,6 +1708,7 @@ root.addEventListener("submit", async (event) => {
           moduleTitle: l.moduleTitle,
           title: v.title,
           content: v.content,
+          contentFormat: v.contentFormat,
           position: Number(v.position),
         },
       });
@@ -1565,6 +1842,7 @@ root.addEventListener("submit", async (event) => {
     } else toast(error.message);
   } finally {
     submit.disabled = false;
+    if (form.id === "attempt-form") updateQuizControls(quiz);
   }
 });
 document.querySelector("#confirmation").addEventListener("close", (event) => {
@@ -1572,6 +1850,14 @@ document.querySelector("#confirmation").addEventListener("close", (event) => {
   confirmResolve = null;
 });
 window.addEventListener("hashchange", render);
+window.addEventListener("focus", () => {
+  if (document.visibilityState === "visible")
+    void resumeQuizSession();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible")
+    void resumeQuizSession();
+});
 window.addEventListener("session-expired", () => {
   toast("Sua sessão expirou. Entre novamente.");
   navigate("login");

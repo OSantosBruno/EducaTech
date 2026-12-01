@@ -32,6 +32,7 @@ O sistema foi pensado para unir aprendizado, desempenho, acessibilidade e privac
 - Catálogo de disciplinas com capa (cor e ícone) por área
 - Trilha de atividades: cada atividade concluída libera a próxima
 - Modo foco na atividade, com progresso da disciplina e "Concluir e ir para a próxima"
+- Materiais PDF por atividade, com download autorizado na Web e no aplicativo
 - Busca rápida (Ctrl+K) por disciplinas, atividades e tópicos do fórum
 
 ### Sistema de Avaliações
@@ -88,7 +89,7 @@ O sistema foi pensado para unir aprendizado, desempenho, acessibilidade e privac
 
 - PostgreSQL 16+
 - Procedures e triggers nas regras críticas, auditoria e histórico protegido
-- Migrações incrementais (001 a 014)
+- Migrações incrementais (001 a 025)
 
 ### Design e Prototipação
 
@@ -124,12 +125,17 @@ Etapas concluídas até o momento:
 
 1. Planejamento (PRD, especificação técnica e plano de implementação)
 2. Base técnica: camadas, banco de dados, autenticação e perfis
-3. Acesso, cadastro com confirmação de e-mail e fluxo de estudo
+3. Acesso, cadastro com confirmação de e-mail (exigida do aluno só para emitir certificado) e fluxo de estudo
 4. Banco de questões, tentativas e correção comentada
 5. Auditoria de segurança e recursos da LGPD (exportação e exclusão da conta)
 6. Fórum, indicadores de risco, novo visual e recursos de modernização na Web e no aplicativo
+7. Turmas, diário eletrônico e materiais PDF com escopo de acesso e histórico
+8. Paridade do aplicativo: edição cadastral, reinício e envio automático no prazo
+9. Cancelamento/rematrícula preservando histórico e cadastro privado de dependentes na Web/app
+10. Markdown textual sanitizado opt-in em atividades e fórum, com texto/formato preservados e exibição Web/nativa
+11. Banco de questões do Enade e dos cadernos CQA/UNIP: 174 questões em três avaliações novas por disciplina, sem repetição, com figuras descritas e a disciplina de TI renomeada para Infraestrutura e Segurança da Informação
 
-Pendências registradas: recurso de LIBRAS (vídeos locais, em versão futura), testes do aplicativo em aparelho, execução de Docker e CI em ambiente com Docker, dependentes e cancelamento de matrícula, e o relatório acadêmico.
+Pendências registradas: imagens/vídeos incorporados no conteúdo (adiados explicitamente até revisão das matérias), recurso de LIBRAS (formato a decidir pelo responsável, fora das etapas atuais), testes do aplicativo em aparelho, execução de Docker e CI em ambiente com Docker e o relatório acadêmico.
 
 ---
 
@@ -138,7 +144,7 @@ Pendências registradas: recurso de LIBRAS (vídeos locais, em versão futura), 
 ```
 EducaTech/
 ├── backend/          # API .NET: Domain, Application, Infrastructure e Api
-├── database/         # Migrações SQL (001 a 014) e script completo
+├── database/         # Migrações SQL (001 a 025) e script completo
 ├── frontend/         # Web servido pela API
 ├── mobile/           # Aplicativo React Native / Expo
 ├── infra/            # Dockerfile, Compose e inicialização do PostgreSQL

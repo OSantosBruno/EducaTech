@@ -22,6 +22,11 @@ import type { RootStackParamList } from "./src/navigation";
 import { AssessmentScreen } from "./src/screens/AssessmentScreen";
 import { CalendarScreen } from "./src/screens/CalendarScreen";
 import { CertificatesScreen } from "./src/screens/CertificatesScreen";
+import { CohortScreen } from "./src/screens/CohortScreen";
+import { CohortsScreen } from "./src/screens/CohortsScreen";
+import { DiaryScreen } from "./src/screens/DiaryScreen";
+import { DependentsScreen } from "./src/screens/DependentsScreen";
+import { MeetingScreen } from "./src/screens/MeetingScreen";
 import { CourseScreen } from "./src/screens/CourseScreen";
 import { CoursesScreen } from "./src/screens/CoursesScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
@@ -118,6 +123,11 @@ function Navigator() {
             options={{ title: "Meu aprendizado" }}
           />
           <Stack.Screen
+            name="Dependents"
+            component={DependentsScreen}
+            options={{ title: "Meus dependentes" }}
+          />
+          <Stack.Screen
             name="Sync"
             component={SyncScreen}
             options={{ title: "Sincronização" }}
@@ -151,6 +161,26 @@ function Navigator() {
             name="ForumTopic"
             component={ForumTopicScreen}
             options={{ title: "Tópico" }}
+          />
+          <Stack.Screen
+            name="Cohorts"
+            component={CohortsScreen}
+            options={{ title: "Turmas" }}
+          />
+          <Stack.Screen
+            name="Cohort"
+            component={CohortScreen}
+            options={{ title: "Turma" }}
+          />
+          <Stack.Screen
+            name="Diary"
+            component={DiaryScreen}
+            options={{ title: "Diário da turma" }}
+          />
+          <Stack.Screen
+            name="Meeting"
+            component={MeetingScreen}
+            options={{ title: "Aula" }}
           />
           <Stack.Screen
             name="Search"

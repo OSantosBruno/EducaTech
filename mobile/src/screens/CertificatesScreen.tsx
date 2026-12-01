@@ -4,6 +4,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { api, assetUrl } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
 import { Icon } from "../components/icon";
+import { EmailConfirmationCard } from "../components/EmailConfirmation";
 import {
   Button,
   Card,
@@ -52,6 +53,7 @@ export function CertificatesScreen() {
   return (
     <ScreenLayout>
       <Title>Certificados</Title>
+      <EmailConfirmationCard message="Confirme seu e-mail para emitir certificados. Os cursos já concluídos geram o certificado assim que você confirmar." />
       {items === null ? (
         <Skeleton count={2} label="Carregando certificados" />
       ) : items.length === 0 ? (

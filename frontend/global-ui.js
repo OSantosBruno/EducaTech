@@ -84,7 +84,7 @@ let unread = 0;
 // Dono e hora da última contagem: navegar não consulta a API a cada tela (o limite global é por IP,
 // e numa sala com NAT todos dividem o mesmo). Troca de conta zera o contador na hora.
 let counted = { owner: null, at: 0 };
-const icons = { notice: "megaphone", forum_reply: "messages-square", grade: "chart-column", certificate: "award", calendar: "calendar-days" };
+const icons = { notice: "megaphone", forum_reply: "messages-square", grade: "chart-column", certificate: "award", calendar: "calendar-days", account: "shield-check" };
 export function bellButton() {
   return `<button type="button" class="round-btn bell" data-action="open-notifications" aria-haspopup="dialog" aria-label="${bellLabel()}">${glyph("bell")}<span class="bell-count" ${unread ? "" : "hidden"}>${unread > 99 ? "99+" : unread}</span></button>`;
 }

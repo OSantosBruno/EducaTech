@@ -1,7 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import * as Crypto from "expo-crypto";
-import { api, assetUrl } from "../api";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AppState, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { api, ApiError, assetUrl, getSession } from "../api";
+import {
+  assessmentSecondsRemaining,
+  createAssessmentSubmission,
+  type AssessmentSubmission,
+} from "../assessment-timer.mjs";
 import { errorMessage, useSignedIn } from "../app-context";
 import { Icon } from "../components/icon";
 import {
@@ -21,7 +26,31 @@ import {
 } from "../components/theme";
 import { radius } from "../components/tokens";
 import type { ScreenProps } from "../navigation";
-import type { Assessment, Attempt, QuizSession } from "../types";
+import { courseCacheRevision } from "../storage";
+import type { Assessment, Attempt, PersonalDataAssessmentSession, QuizSession } from "../types";
+
+type SessionState = "checking" | "open" | "error" | "closed";
+
+interface AssessmentScope {
+  uid: string;
+  assessmentId: string;
+  student: boolean;
+  active: boolean;
+  assessment: Assessment | null;
+  quizSession: QuizSession | null;
+  clock: { deadline: number; offset: number } | null;
+  answers: Record<string, string>;
+  draftSaving: Promise<unknown>;
+  submission: AssessmentSubmission;
+  confirming: boolean;
+  status: SessionState;
+  revision: number | null;
+  initialLoad: Promise<void> | null;
+  checking: Promise<boolean> | null;
+  checkGeneration: number;
+  stateRequest: number;
+  initialError: string;
+}
 
 const optionStyles = ({ palette: p }: Theme) =>
   StyleSheet.create({
@@ -86,103 +115,462 @@ export function AssessmentScreen({
   route,
 }: ScreenProps<"Assessment">) {
   const { assessmentId } = route.params;
-  const { student, busy, run, setMessage, refreshOverview } = useSignedIn();
+  const { uid, student, setMessage, refreshOverview } = useSignedIn();
   const styles = useStyles();
   const local = useThemedStyles(optionStyles);
   const { palette } = useTheme();
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [quizSession, setQuizSession] = useState<QuizSession | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [operationId, setOperationId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
   const [seconds, setSeconds] = useState<number | null>(null);
   const [result, setResult] = useState<Attempt | null>(null);
-  const draftSaving = useRef<Promise<unknown>>(Promise.resolve());
+  const [sessionState, setSessionState] = useState<SessionState>("checking");
+  const currentRevision = assessment ? courseCacheRevision(uid, assessment.courseId) : null;
+  const [sessionError, setSessionError] = useState("");
+  const visibility = useRef({
+    focused: navigation.isFocused(),
+    active: AppState.currentState === "active",
+    generation: 0,
+  });
+  const activeScope = useRef<AssessmentScope | null>(null);
+  const identity = useRef({ uid, assessmentId, student });
+  identity.current = { uid, assessmentId, student };
+  const submitRef = useRef(submit);
+  const resumeRef = useRef(resume);
+
+  function isCurrent(scope: AssessmentScope | null): scope is AssessmentScope {
+    return (
+      scope !== null &&
+      scope.active &&
+      activeScope.current === scope &&
+      identity.current.uid === scope.uid &&
+      identity.current.assessmentId === scope.assessmentId &&
+      identity.current.student === scope.student &&
+      getSession()?.user.id === scope.uid
+    );
+  }
+
+  function isVisible(scope: AssessmentScope | null, generation = visibility.current.generation): scope is AssessmentScope {
+    return isCurrent(scope) && visibility.current.focused &&
+      visibility.current.active && visibility.current.generation === generation;
+  }
+
+  function revisionMatches(scope: AssessmentScope) {
+    return !scope.assessment || scope.revision === courseCacheRevision(scope.uid, scope.assessment.courseId);
+  }
+
+  function canAct(scope: AssessmentScope | null): scope is AssessmentScope {
+    return isVisible(scope) && scope.status === "open" && revisionMatches(scope);
+  }
+
+  function publish(scope: AssessmentScope) {
+    setAssessment(scope.assessment);
+    setQuizSession(scope.quizSession);
+    setAnswers(scope.answers);
+    setSeconds(scope.clock
+      ? assessmentSecondsRemaining(scope.clock.deadline, scope.clock.offset, Date.now())
+      : null);
+  }
+
+  async function checkSession(scope: AssessmentScope): Promise<boolean> {
+    if (!isVisible(scope) || !scope.quizSession || scope.status === "closed") return false;
+    const generation = visibility.current.generation;
+    if (scope.checking && scope.checkGeneration === generation) return scope.checking;
+    const sessionId = scope.quizSession.id;
+    const request = ++scope.stateRequest;
+    const courseId = scope.assessment?.courseId;
+    const revision = courseId ? courseCacheRevision(scope.uid, courseId) : null;
+    const current = () => isVisible(scope, generation) &&
+      scope.stateRequest === request && scope.quizSession?.id === sessionId;
+    scope.status = "checking";
+    scope.checkGeneration = generation;
+    setSessionState("checking");
+    setSessionError("");
+    scope.checking = (async () => {
+      try {
+        if (!current()) return false;
+        const state = await api<PersonalDataAssessmentSession>(`/assessment-sessions/${sessionId}`);
+        if (!current()) return false;
+        if (state.closedAt !== null) {
+          scope.status = "closed";
+          scope.confirming = false;
+          scope.clock = null;
+          scope.quizSession = null;
+          scope.assessment = null;
+          scope.answers = {};
+          setAssessment(null);
+          setQuizSession(null);
+          setAnswers({});
+          setSeconds(null);
+          setSubmitting(false);
+          setResult(null);
+          setSessionState("closed");
+          return false;
+        }
+        if (courseId && revision !== courseCacheRevision(scope.uid, courseId))
+          throw new Error("A disciplina foi alterada. Verifique novamente a sessão.");
+        if (!scope.assessment) {
+          const data = await api<Assessment>(`/assessments/${scope.assessmentId}`);
+          if (!current()) return false;
+          scope.assessment = data;
+          scope.revision = courseCacheRevision(scope.uid, data.courseId);
+        } else {
+          scope.revision = revision;
+        }
+        if (!current()) return false;
+        if (scope.clock) scope.clock.deadline = new Date(state.deadline).getTime();
+        scope.status = "open";
+        publish(scope);
+        setSubmitting(scope.submission.inFlight);
+        setSessionState("open");
+        return true;
+      } catch (error) {
+        if (current()) {
+          scope.status = "error";
+          setSessionState("error");
+          setSessionError(`Não foi possível verificar a sessão: ${errorMessage(error)}`);
+        }
+        return false;
+      } finally {
+        if (scope.stateRequest === request) scope.checking = null;
+      }
+    })();
+    return scope.checking;
+  }
+
+  async function resume() {
+    const scope = activeScope.current;
+    const generation = visibility.current.generation;
+    if (!isVisible(scope, generation) || scope.status === "closed") return;
+    await scope.initialLoad;
+    if (!isVisible(scope, generation)) return;
+    setLoading(false);
+    if (scope.student) {
+      if (scope.quizSession) await checkSession(scope);
+      else {
+        scope.status = "error";
+        setSessionState("error");
+        setSessionError(scope.initialError || "Não foi possível abrir a avaliação. Volte às disciplinas para tentar novamente.");
+      }
+    } else {
+      try {
+        const data = await api<Assessment>(`/assessments/${scope.assessmentId}`);
+        if (!isVisible(scope, generation)) return;
+        scope.assessment = data;
+        scope.revision = courseCacheRevision(scope.uid, data.courseId);
+        scope.status = "open";
+        publish(scope);
+        setSessionState("open");
+      } catch (error) {
+        if (!isVisible(scope, generation)) return;
+        scope.status = "error";
+        setSessionState("error");
+        setSessionError(errorMessage(error));
+      }
+    }
+  }
+  resumeRef.current = resume;
 
   useEffect(() => {
-    let active = true;
-    void run(async () => {
-      // Aluno: abre (ou retoma) a sessão ANTES de buscar a prova, porque só as questões
-      // sorteadas na sessão aberta são devolvidas. Provas exigem conexão; o gabarito nunca vem.
-      const activeSession = student
-        ? await api<QuizSession>(
-            `/assessments/${assessmentId}/sessions`,
-            "POST",
-          )
-        : null;
-      const data = await api<Assessment>(`/assessments/${assessmentId}`);
-      if (!active) return;
-      setAssessment(data);
-      setQuizSession(activeSession);
-      setAnswers(
-        Object.fromEntries(
-          activeSession?.answers.map((a) => [a.questionId, a.optionId]) ?? [],
-        ),
-      );
-      setOperationId(activeSession?.id ?? Crypto.randomUUID());
-    });
-    return () => {
-      active = false;
+    const scope: AssessmentScope = {
+      uid,
+      assessmentId,
+      student,
+      active: true,
+      assessment: null,
+      quizSession: null,
+      clock: null,
+      answers: {},
+      draftSaving: Promise.resolve(),
+      submission: createAssessmentSubmission(),
+      confirming: false,
+      status: "checking",
+      revision: null,
+      initialLoad: null,
+      checking: null,
+      checkGeneration: -1,
+      stateRequest: 0,
+      initialError: "",
     };
-  }, [assessmentId, student, run]);
+    activeScope.current = scope;
+    setAssessment(null);
+    setQuizSession(null);
+    setAnswers({});
+    setSeconds(null);
+    setResult(null);
+    setSubmitting(false);
+    setSubmissionError("");
+    setLoading(true);
+    setSessionState("checking");
+    setSessionError("");
+
+    async function load() {
+      try {
+        if (!isCurrent(scope)) return;
+        // Abre ou retoma a sessão antes de buscar apenas as questões sorteadas.
+        const activeSession = student
+          ? await api<QuizSession>(
+              `/assessments/${assessmentId}/sessions`,
+              "POST",
+            )
+          : null;
+        if (!isCurrent(scope)) return;
+        // Guardar a identidade permite consultar a mesma sessão ao voltar, sem novo POST.
+        scope.quizSession = activeSession;
+        // Fixar a diferença de relógio na resposta da sessão, não após buscar a prova.
+        scope.clock = activeSession
+          ? {
+              deadline: new Date(activeSession.deadline).getTime(),
+              offset: new Date(activeSession.serverTime).getTime() - Date.now(),
+            }
+          : null;
+        scope.answers = Object.fromEntries(
+          activeSession?.answers.map((a) => [a.questionId, a.optionId]) ?? [],
+        );
+      } catch (error) {
+        if (isCurrent(scope)) scope.initialError = errorMessage(error);
+      }
+    }
+
+    scope.initialLoad = load();
+    void resumeRef.current();
+    return () => {
+      scope.active = false;
+      scope.confirming = false;
+      if (activeScope.current === scope) activeScope.current = null;
+    };
+  }, [assessmentId, uid, student, setMessage]);
+
+  useFocusEffect(useCallback(() => {
+    visibility.current.focused = true;
+    visibility.current.active = AppState.currentState === "active";
+    visibility.current.generation++;
+    void resumeRef.current();
+    return () => {
+      visibility.current.focused = false;
+      visibility.current.generation++;
+      const scope = activeScope.current;
+      if (isCurrent(scope)) {
+        scope.confirming = false;
+        if (scope.status !== "closed") scope.status = "checking";
+        setSessionState(scope.status);
+      }
+    };
+  }, [uid, assessmentId, student]));
 
   useEffect(() => {
-    if (!quizSession || result) return;
-    // Cronômetro pelo relógio do servidor, corrigindo a diferença do aparelho.
-    const offset = new Date(quizSession.serverTime).getTime() - Date.now();
-    const update = () =>
-      setSeconds(
-        Math.max(
-          0,
-          Math.ceil(
-            (new Date(quizSession.deadline).getTime() - Date.now() - offset) /
-              1000,
-          ),
-        ),
+    const listener = AppState.addEventListener("change", (state) => {
+      visibility.current.active = state === "active";
+      visibility.current.generation++;
+      const scope = activeScope.current;
+      if (!isCurrent(scope)) return;
+      if (scope.status !== "closed") scope.status = "checking";
+      scope.confirming = false;
+      if (visibility.current.focused) {
+        setSessionState(scope.status);
+        if (state === "active") void resumeRef.current();
+      }
+    });
+    return () => listener.remove();
+  }, [uid, assessmentId, student]);
+  useEffect(() => {
+    const scope = activeScope.current;
+    if (isVisible(scope) && scope.student && scope.assessment && !revisionMatches(scope))
+      void resumeRef.current();
+  }, [uid, assessmentId, student, currentRevision]);
+
+
+  useEffect(() => {
+    const scope = activeScope.current;
+    if (!quizSession || result || !canAct(scope) || !scope.student) return;
+    const clock = scope.clock;
+    if (!clock || scope.quizSession?.id !== quizSession.id) return;
+    const update = () => {
+      if (!canAct(scope) || scope.submission.completed) return;
+      const remaining = assessmentSecondsRemaining(
+        clock.deadline,
+        clock.offset,
+        Date.now(),
       );
+      setSeconds(remaining);
+      if (remaining === 0) void submitRef.current(true);
+    };
     update();
     const timer = setInterval(update, 1000);
-    return () => clearInterval(timer);
-  }, [quizSession, result]);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [quizSession, result, assessmentId, uid, student, sessionState]);
 
   function choose(questionId: string, optionId: string) {
-    setAnswers((current) => ({ ...current, [questionId]: optionId }));
-    if (!quizSession) return;
-    // Rascunho salvo no servidor a cada escolha, em ordem.
-    draftSaving.current = draftSaving.current
-      .then(() =>
-        api(`/assessment-sessions/${quizSession.id}/answers`, "PUT", {
+    const scope = activeScope.current;
+    if (
+      !canAct(scope) ||
+      !scope.student ||
+      !scope.quizSession ||
+      !scope.clock ||
+      scope.submission.inFlight ||
+      scope.submission.completed
+    )
+      return;
+    if (
+      assessmentSecondsRemaining(
+        scope.clock.deadline,
+        scope.clock.offset,
+        Date.now(),
+      ) === 0
+    ) {
+      setSeconds(0);
+      void submitRef.current(true);
+      return;
+    }
+    const sessionId = scope.quizSession.id;
+    const generation = visibility.current.generation;
+    scope.answers = { ...scope.answers, [questionId]: optionId };
+    setAnswers(scope.answers);
+    // Rascunhos confirmados em ordem; o envio aguarda a mesma fila.
+    scope.draftSaving = scope.draftSaving
+      .then(async () => {
+        if (!canAct(scope) || !isVisible(scope, generation) || scope.quizSession?.id !== sessionId) return;
+        await api(`/assessment-sessions/${sessionId}/answers`, "PUT", {
           answers: [{ questionId, optionId }],
-        }),
-      )
-      .catch((error: unknown) =>
-        setMessage(`Resposta não confirmada: ${errorMessage(error)}`),
+        });
+      })
+      .catch(async (error: unknown) => {
+        if (!isVisible(scope, generation)) return;
+        setMessage(`Resposta não confirmada: ${errorMessage(error)}`);
+        if (error instanceof ApiError && [403, 404, 409].includes(error.status))
+          await checkSession(scope);
+      });
+  }
+
+  async function submit(automatic: boolean) {
+    const scope = activeScope.current;
+    if (
+      !canAct(scope) ||
+      !scope.student ||
+      !scope.assessment ||
+      !scope.quizSession ||
+      !scope.submission.begin(automatic)
+    )
+      return;
+    const sessionId = scope.quizSession.id;
+    const generation = visibility.current.generation;
+    setSubmitting(true);
+    setSubmissionError("");
+    let succeeded = false;
+    try {
+      await scope.draftSaving;
+      if (!canAct(scope) || !isVisible(scope, generation)) return;
+      const attempt = await api<Attempt>(
+        `/assessments/${scope.assessment.id}/attempts`,
+        "POST",
+        {
+          operationId: sessionId,
+          sessionId,
+          answers: Object.entries(scope.answers).map(([questionId, optionId]) => ({
+            questionId,
+            optionId,
+          })),
+        },
       );
+      succeeded = true;
+      if (!isVisible(scope, generation) || scope.quizSession?.id !== sessionId) return;
+      setResult(attempt);
+      setMessage(`Avaliação enviada. Nota: ${attempt.score}/100.`);
+      void refreshOverview();
+    } catch (error) {
+      if (isVisible(scope, generation)) {
+        const message = `${automatic ? "Falha no envio automático" : "Falha ao enviar a avaliação"}: ${errorMessage(error)}`;
+        setSubmissionError(message);
+        setMessage(message);
+        if (error instanceof ApiError && [403, 404, 409].includes(error.status))
+          await checkSession(scope);
+      }
+    } finally {
+      scope.submission.finish(succeeded);
+      if (isVisible(scope, generation)) setSubmitting(false);
+      else if (isVisible(scope)) void resumeRef.current();
+    }
   }
+  submitRef.current = submit;
 
-  async function submit() {
-    if (!assessment) return;
-    await draftSaving.current;
-    const attempt = await api<Attempt>(
-      `/assessments/${assessment.id}/attempts`,
-      "POST",
-      {
-        operationId,
-        sessionId: quizSession?.id,
-        answers: Object.entries(answers).map(([questionId, optionId]) => ({
-          questionId,
-          optionId,
-        })),
-      },
+  function requestSubmit() {
+    const scope = activeScope.current;
+    if (
+      !canAct(scope) ||
+      !scope.student ||
+      !scope.quizSession ||
+      !scope.clock ||
+      scope.submission.inFlight ||
+      scope.submission.completed ||
+      scope.confirming
+    )
+      return;
+    const generation = visibility.current.generation;
+    if (
+      assessmentSecondsRemaining(
+        scope.clock.deadline,
+        scope.clock.offset,
+        Date.now(),
+      ) === 0
+    ) {
+      setSeconds(0);
+      void submitRef.current(false);
+      return;
+    }
+    scope.confirming = true;
+    const close = () => {
+      scope.confirming = false;
+    };
+    Alert.alert(
+      "Enviar avaliação?",
+      "Sua nota será calculada e registrada.",
+      [
+        { text: "Revisar", style: "cancel", onPress: close },
+        {
+          text: "Enviar",
+          onPress: () => {
+            close();
+            if (isVisible(scope, generation)) void submitRef.current(false);
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: close },
     );
-    setResult(attempt);
-    setMessage(`Avaliação enviada. Nota: ${attempt.score}/100.`);
-    void refreshOverview();
   }
 
-  if (!assessment)
+  const scope = activeScope.current;
+  if (isCurrent(scope) && (!isVisible(scope) || sessionState !== "open" || !revisionMatches(scope)))
     return (
       <ScreenLayout>
-        {busy && <Skeleton count={2} label="Carregando avaliação" />}
+        <Title>{route.params.title}</Title>
+        {sessionState === "closed" ? (
+          <>
+            <Text style={styles.notice}>Esta sessão de avaliação foi encerrada. Consulte o histórico para ver as tentativas já registradas.</Text>
+            <Button title="Ver histórico" onPress={() => navigation.navigate("Performance")} />
+          </>
+        ) : sessionState === "error" ? (
+          <>
+            <Text style={styles.notice} accessibilityRole="alert">{sessionError}</Text>
+            {scope.quizSession || !scope.student ? <Button title="Verificar novamente" onPress={() => { void resumeRef.current(); }} /> : null}
+            <Button secondary title="Voltar às disciplinas" onPress={() => navigation.navigate("Courses")} />
+          </>
+        ) : <Skeleton count={2} label="Verificando sessão da avaliação" />}
+      </ScreenLayout>
+    );
+
+  if (
+    !assessment ||
+    assessment.id !== assessmentId ||
+    !isCurrent(activeScope.current)
+  )
+    return (
+      <ScreenLayout>
+        {loading && <Skeleton count={2} label="Carregando avaliação" />}
       </ScreenLayout>
     );
 
@@ -286,7 +674,9 @@ export function AssessmentScreen({
             Tempo restante: {String(Math.floor(seconds / 60)).padStart(2, "0")}:
             {String(seconds % 60).padStart(2, "0")}
             {seconds === 0
-              ? " · Prazo encerrado. Envie para registrar as respostas salvas."
+              ? submissionError
+                ? " · Prazo encerrado. O envio falhou; tente enviar novamente."
+                : " · Prazo encerrado. Envio das respostas salvas em andamento."
               : ""}
           </Text>
         </View>
@@ -317,27 +707,33 @@ export function AssessmentScreen({
                 key={option.id}
                 text={option.text}
                 checked={answers[question.id] === option.id}
-                disabled={!student || seconds === 0}
+                disabled={!student || submitting || seconds === 0}
                 onPress={() => choose(question.id, option.id)}
               />
             ))}
           </View>
         </Card>
       ))}
+      {!!submissionError && (
+        <Text
+          style={styles.notice}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          {submissionError}
+        </Text>
+      )}
       {student && (
         <Button
-          disabled={busy || assessment.questions.length === 0}
-          title="Enviar avaliação"
-          onPress={() =>
-            Alert.alert(
-              "Enviar avaliação?",
-              "Sua nota será calculada e registrada.",
-              [
-                { text: "Revisar", style: "cancel" },
-                { text: "Enviar", onPress: () => void run(submit) },
-              ],
-            )
+          disabled={submitting || assessment.questions.length === 0}
+          title={
+            submitting
+              ? "Enviando avaliação..."
+              : submissionError
+                ? "Tentar enviar novamente"
+                : "Enviar avaliação"
           }
+          onPress={requestSubmit}
         />
       )}
     </ScreenLayout>

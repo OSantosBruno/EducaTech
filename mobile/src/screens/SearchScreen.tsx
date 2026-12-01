@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Text } from "react-native";
-import { api } from "../api";
+import { api, getSession } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
 import { Icon } from "../components/icon";
 import {
@@ -17,6 +17,7 @@ import {
 import { useStyles, useTheme } from "../components/theme";
 import type { ScreenProps } from "../navigation";
 import type { SearchResults } from "../types";
+import { enrollCourse } from "../storage";
 
 const MIN_LENGTH = 2;
 const MAX_LENGTH = 80;
@@ -25,7 +26,7 @@ const DEBOUNCE_MS = 300;
 // Busca global nos títulos de disciplinas, atividades e tópicos que a pessoa pode ver.
 // Exige conexão: o servidor aplica as regras de visibilidade.
 export function SearchScreen({ navigation }: ScreenProps<"Search">) {
-  const { student, enrollments, busy, run, refreshOverview, setMessage } =
+  const { uid, student, enrollments, busy, run, refreshOverview, setMessage } =
     useSignedIn();
   const styles = useStyles();
   const { palette } = useTheme();
@@ -116,9 +117,15 @@ export function SearchScreen({ navigation }: ScreenProps<"Search">) {
                         student &&
                         !enrollments.some((item) => item.courseId === course.id)
                       ) {
-                        await api(`/courses/${course.id}/enrollments`, "POST");
+                        const result = await enrollCourse(uid, course.id);
+                        if (getSession()?.user.id !== uid) return;
+                        if (result.cacheError)
+                          throw new Error(
+                            "A matrícula foi confirmada no servidor, mas não foi possível atualizar os dados deste aparelho. Recarregue a disciplina.",
+                          );
                         await refreshOverview();
                       }
+                      if (getSession()?.user.id !== uid) return;
                       navigation.navigate("Course", {
                         courseId: course.id,
                         title: course.title,

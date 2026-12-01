@@ -12,12 +12,17 @@ export type RootStackParamList = {
   Lesson: { lessonId: string; courseId: string; courseTitle: string };
   Assessment: { assessmentId: string; title: string };
   Profile: undefined;
+  Dependents: undefined;
   Sync: undefined;
   Calendar: undefined;
   Notices: undefined;
   Certificates: undefined;
   Performance: undefined;
   Forum: { courseId: string; title: string };
+  Cohorts: { courseId: string; title: string };
+  Cohort: { cohortId: string };
+  Diary: { cohortId: string; title: string };
+  Meeting: { meetingId: string };
   ForumTopic: { topicId: string };
   Search: undefined;
   Notifications: undefined;

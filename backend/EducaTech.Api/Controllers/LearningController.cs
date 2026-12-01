@@ -44,7 +44,7 @@ public sealed class LearningController(ILearningRepository repository, LearningS
         await repository.Enroll(Actor, id, ct); return NoContent();
     }
     [HttpGet("me/enrollments")]
-    public async Task<ActionResult<IReadOnlyList<EnrollmentDto>>> Enrollments(CancellationToken ct) => Ok(await repository.Enrollments(Actor, ct));
+    public async Task<ActionResult<IReadOnlyList<EnrollmentDto>>> Enrollments(CancellationToken ct) => Ok(await repository.Enrollments(Actor, false, ct));
     [HttpPost("sync"), Authorize(Policy = "Student")]
     public async Task<ActionResult<SyncResult>> Sync(SyncRequest input, CancellationToken ct) => Ok(await service.Sync(Actor, input, ct));
     [HttpDelete("lessons/{id:guid}/completion"), Authorize(Policy = "Student")]

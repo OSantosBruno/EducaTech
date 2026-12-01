@@ -1,11 +1,19 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { api, ApiError } from "../api";
+import { api, ApiError, getSession } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
-import { cached, queueLesson, readCached } from "../storage";
+import {
+  cachedCourse,
+  courseCacheRevision,
+  queueLesson,
+  readCourseCached,
+} from "../storage";
+import { CacheInvalidatedError } from "../course-cache.mjs";
 import { pendingKind } from "../sync-core.mjs";
 import { Icon } from "../components/icon";
+import { LessonAttachments } from "../components/LessonAttachments";
+import { RichText } from "../components/RichText";
 import {
   Button,
   Card,
@@ -42,6 +50,11 @@ function fromCourseList(
   };
 }
 
+interface LessonLoad {
+  result: { readonly data: LessonDetail; offline: boolean };
+  revision: number;
+}
+
 // Modo foco: cabeçalho só com voltar (App.tsx), progresso da disciplina, o conteúdo e uma ação principal.
 export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
   const { lessonId, courseId, courseTitle } = route.params;
@@ -59,64 +72,114 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
   } = useSignedIn();
   const styles = useStyles();
   const { palette } = useTheme();
-  const [lesson, setLesson] = useState<LessonDetail | null>(null);
+  const [loaded, setLoaded] = useState<{
+    uid: string;
+    courseId: string;
+    revision: number;
+    data: LessonDetail;
+  } | null>(null);
+  const lesson =
+    loaded?.uid === uid &&
+    loaded.courseId === courseId &&
+    loaded.data.id === lessonId &&
+    loaded.revision === courseCacheRevision(uid, courseId)
+      ? loaded.data
+      : null;
   // true quando os dados vieram do servidor agora (canUndo/undoBlockedReason confiáveis).
   const [online, setOnline] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reload, setReload] = useState(0);
+  const request = useRef(0);
+  const view = useRef({ uid, courseId, lessonId, focused: false });
+  view.current.uid = uid;
+  view.current.courseId = courseId;
+  view.current.lessonId = lessonId;
+  const isCurrent = useCallback(
+    () =>
+      view.current.focused &&
+      view.current.uid === uid &&
+      view.current.courseId === courseId &&
+      view.current.lessonId === lessonId &&
+      getSession()?.user.id === uid,
+    [uid, courseId, lessonId],
+  );
 
   const load = useCallback(async () => {
+    const revision = courseCacheRevision(uid, courseId);
     try {
-      return await cached(uid, `lesson-${lessonId}`, () =>
+      const result = await cachedCourse(uid, courseId, `lesson-${lessonId}`, () =>
         api<LessonDetail>(`/lessons/${lessonId}`),
       );
+      return { result, revision };
     } catch (error) {
-      if (error instanceof ApiError) throw error;
-      const list = await readCached<Lesson[]>(uid, `lessons-${courseId}`);
+      if (error instanceof ApiError || error instanceof CacheInvalidatedError)
+        throw error;
+      const list = await readCourseCached<Lesson[]>(uid, courseId, "lessons");
       const fallback =
         list && fromCourseList(list, lessonId, courseId, courseTitle);
       if (!fallback) throw error;
-      return { data: fallback, offline: true };
+      return { result: { data: fallback, offline: true }, revision };
     }
   }, [uid, lessonId, courseId, courseTitle]);
 
   const apply = useCallback(
-    (result: { data: LessonDetail; offline: boolean }) => {
-      setLesson(result.data);
+    ({ result, revision }: LessonLoad) => {
+      if (!isCurrent() || revision !== courseCacheRevision(uid, courseId))
+        return;
+      setLoaded({ uid, courseId, revision, data: result.data });
       setOnline(!result.offline);
       setOffline(result.offline);
     },
-    [setOffline],
+    [uid, courseId, isCurrent, setOffline],
   );
 
-  // Recarrega ao voltar para a tela: concluir outra atividade muda a regra de desfazer.
+  // Voltar pela pilha não exibe dados nem ações de um ciclo invalidado.
   useFocusEffect(
     useCallback(() => {
-      let active = true;
+      view.current.focused = true;
+      const id = ++request.current;
+      setLoading(true);
+      setLoadError("");
       Promise.all([load(), refreshQueue()])
         .then(([result]) => {
-          if (active) apply(result);
+          if (isCurrent() && request.current === id) apply(result);
         })
         .catch((error: unknown) => {
-          if (active) setMessage(errorMessage(error));
+          if (isCurrent() && request.current === id)
+            setLoadError(errorMessage(error));
         })
         .finally(() => {
-          if (active) setLoading(false);
+          if (isCurrent() && request.current === id) setLoading(false);
         });
       return () => {
-        active = false;
+        view.current.focused = false;
+        request.current++;
       };
-    }, [load, apply, refreshQueue, setMessage]),
+    }, [load, apply, refreshQueue, isCurrent, reload]),
   );
 
   // Concluir e desfazer passam pela fila offline; o envio é tentado logo em seguida.
   async function change(kind: OperationKind) {
-    if (!lesson) return;
-    await queueLesson(uid, lesson.id, lesson.learningCycle, kind);
+    if (
+      !lesson ||
+      !isCurrent() ||
+      loaded?.revision !== courseCacheRevision(uid, courseId)
+    ) return false;
+    const revision = courseCacheRevision(uid, courseId);
+    request.current++;
+    const unchanged = () =>
+      isCurrent() && revision === courseCacheRevision(uid, courseId);
+    await queueLesson(uid, courseId, lesson.id, lesson.learningCycle, kind);
+    if (!unchanged()) return false;
     await refreshQueue();
+    if (!unchanged()) return false;
     try {
       await synchronize();
+      if (!unchanged()) return false;
       apply(await load());
     } catch (error) {
+      if (!unchanged() || error instanceof CacheInvalidatedError) return false;
       if (error instanceof ApiError) throw error;
       setOffline(true);
       setOnline(false);
@@ -126,6 +189,7 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
           : "Pedido para desfazer salvo neste dispositivo. Será enviado quando a conexão voltar.",
       );
     }
+    return unchanged();
   }
 
   if (!lesson)
@@ -134,7 +198,20 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
         {loading ? (
           <Skeleton count={1} label="Carregando atividade" />
         ) : (
-          <Text style={styles.body}>Atividade indisponível.</Text>
+          <>
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={styles.notice}
+            >
+              {loadError || "Atividade indisponível."}
+            </Text>
+            <Button
+              secondary
+              title="Tentar novamente"
+              onPress={() => setReload((value) => value + 1)}
+            />
+          </>
         )}
       </ScreenLayout>
     );
@@ -151,7 +228,9 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
     completed && online && !lesson.canUndo ? lesson.undoBlockedReason : null;
   const { previousId, nextId } = lesson;
   const enrollment = enrollments.find(
-    (item) => item.courseId === lesson.courseId,
+    (item) =>
+      item.courseId === lesson.courseId &&
+      item.learningCycle === lesson.learningCycle,
   );
   const openLesson = (id: string) =>
     navigation.push("Lesson", {
@@ -189,9 +268,11 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
       )}
       <Card>
         {lesson.available ? (
-          <Text selectable style={styles.body}>
-            {lesson.content || "Esta atividade não tem texto."}
-          </Text>
+          <RichText
+            raw={lesson.content || "Esta atividade não tem texto."}
+            contentFormat={lesson.contentFormat}
+            html={lesson.contentHtml}
+          />
         ) : (
           <View style={styles.row}>
             <Icon name="lock" size={20} color={palette.inkMuted} />
@@ -205,6 +286,9 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
           </View>
         )}
       </Card>
+      {lesson.available && lesson.id === lessonId && (
+        <LessonAttachments key={`${uid}.${lessonId}`} lessonId={lessonId} />
+      )}
       {/* Ação principal única: concluir (e seguir para a próxima, quando houver). */}
       {canComplete && (
         <Button
@@ -218,9 +302,9 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
           }
           onPress={() =>
             run(async () => {
-              await change("complete");
+              const changed = await change("complete");
               // Sem conexão, a conclusão fica na fila e a próxima abre do mesmo jeito.
-              if (nextId) openLesson(nextId);
+              if (changed && nextId) openLesson(nextId);
             })
           }
         />
@@ -245,7 +329,7 @@ export function LessonScreen({ navigation, route }: ScreenProps<"Lesson">) {
           icon="rotate-ccw"
           title="Desfazer conclusão"
           accessibilityHint="A atividade volta a ficar como não concluída."
-          onPress={() => run(() => change("undo"))}
+          onPress={() => run(async () => { await change("undo"); })}
         />
       )}
       <View style={styles.row}>

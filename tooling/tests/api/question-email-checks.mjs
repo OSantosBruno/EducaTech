@@ -22,23 +22,25 @@ export async function checkQuestionBankAndEmail({
     Number((await client.query(sql, params)).rows[0].count);
 
   // ===== E-mail =====
+  // Desde a 025, o aluno entra sem confirmar o e-mail; o link continua sendo enviado e vale para os certificados.
   const email = "confirma@educatech.test";
-  const pending = (
+  const registered = (
     await request("/auth/register", {
       method: "POST",
       body: { name: "Confirma Email", email, password: passphrase },
-      expected: 202,
     })
   ).data;
-  check([pending.pending, "accessToken" in pending], [true, false]);
-  const refused = (
+  check(
+    ["pending" in registered, typeof registered.accessToken, registered.user.emailConfirmed],
+    [false, "string", false],
+  );
+  const unconfirmed = (
     await request("/auth/login", {
       method: "POST",
       body: { email, password: passphrase },
-      expected: 403,
     })
   ).data;
-  check(refused.code, "email_not_confirmed");
+  check([unconfirmed.user.role, unconfirmed.user.emailConfirmed], ["Student", false]);
   await request("/auth/confirm-email", {
     method: "POST",
     body: { token: "token-que-nao-existe-123456789012345" },
@@ -93,7 +95,7 @@ export async function checkQuestionBankAndEmail({
   await request("/auth/register", {
     method: "POST",
     body: { name: "Link Expirado", email: late, password: passphrase },
-    expected: 202,
+    expected: 200,
   });
   const lateToken = await waitForToken(mailDir, late, "confirmar");
   await client.query(

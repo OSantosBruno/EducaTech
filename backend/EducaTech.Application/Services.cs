@@ -21,9 +21,10 @@ public sealed class AuthService(IUserRepository users, ISessionRepository sessio
     public const int MaxLoginFailures = 20;
     public static readonly TimeSpan LoginFailureWindow = TimeSpan.FromMinutes(15);
 
-    // A conta é criada sem sessão; o link de confirmação sai pela fila de e-mail na mesma transação.
+    // Aluno novo entra direto (a confirmação só é exigida para emitir certificado); conta institucional é criada
+    // sem sessão e depende de aprovação e confirmação. O link de confirmação sai pela fila de e-mail na mesma transação.
     // E-mail já cadastrado recebe a mesma resposta (sem revelar quem tem conta) e o dono é avisado por e-mail.
-    public async Task Register(RegisterRequest input, CancellationToken ct)
+    public async Task<SessionResult?> Register(RegisterRequest input, CancellationToken ct)
     {
         Guard.Password(input.Password, input.Email, input.Name);
         if (input.Profile is not null) AcademicService.ValidateProfile(input.Profile);
@@ -34,9 +35,10 @@ public sealed class AuthService(IUserRepository users, ISessionRepository sessio
         {
             // Conta ainda não confirmada recebe de novo o link; conta ativa recebe o aviso de tentativa de cadastro.
             await accounts.RequestEmail(user.Email, existing.EmailConfirmed ? "account_exists" : "confirm_email", ct);
-            return;
+            return null;
         }
         await users.Create(user, ct, input.Profile);
+        return user is { Role: UserRole.Student, Active: true } ? await CreateSession(user, ct) : null;
     }
 
     public async Task<SessionResult> Login(LoginRequest input, CancellationToken ct)
@@ -61,7 +63,8 @@ public sealed class AuthService(IUserRepository users, ISessionRepository sessio
             throw new BusinessException("Sua conta institucional aguarda a aprovação da administração.", 403, "approval_pending");
         if (!user.Active)
             throw new BusinessException("Credenciais inválidas.", 401);
-        if (!user.EmailConfirmed)
+        // Aluno entra sem confirmar (a confirmação só é exigida para emitir certificado); demais perfis precisam confirmar.
+        if (!user.EmailConfirmed && user.Role != UserRole.Student)
             throw new BusinessException("Confirme seu e-mail pelo link que enviamos. Se não encontrar a mensagem, peça um novo envio.", 403, "email_not_confirmed");
         return await CreateSession(user, ct);
     }
@@ -117,7 +120,7 @@ public sealed class AuthService(IUserRepository users, ISessionRepository sessio
         return new(access.Token, refresh, access.ExpiresAt, ToDto(user));
     }
 
-    public static UserDto ToDto(User user) => new(user.Id, user.Name, user.Email, user.Role.ToString(), user.Active, user.PendingApproval);
+    public static UserDto ToDto(User user) => new(user.Id, user.Name, user.Email, user.Role.ToString(), user.Active, user.EmailConfirmed, user.PendingApproval);
 }
 
 // Exclusão de conta a pedido (LGPD, art. 18, VI), por anonimização imediata.
@@ -213,7 +216,7 @@ public sealed class AccountEmailService(IEmailOutboxRepository outbox, IEmailSen
             "account_exists" => new(item.Email, "Tentativa de cadastro na EducaTech",
                 $"Olá!\n\nAlguém tentou criar uma conta na EducaTech com este e-mail, que já está cadastrado.\n\nSe foi você, entre normalmente em {baseUrl}/#login ou use \"Esqueci minha senha\" na tela de acesso para criar uma nova senha.\n\nSe não foi você, ignore esta mensagem: nada foi alterado na sua conta.\n\nEducaTech"),
             _ => new(item.Email, "Confirme seu e-mail na EducaTech",
-                $"Olá!\n\nPara ativar sua conta na EducaTech, abra o link abaixo em até 24 horas:\n\n{baseUrl}/#confirmar/{token}\n\nO link só funciona uma vez. Se você não criou esta conta, ignore esta mensagem.\n\nEducaTech"),
+                $"Olá!\n\nPara confirmar seu e-mail na EducaTech, abra o link abaixo em até 24 horas:\n\n{baseUrl}/#confirmar/{token}\n\nA confirmação libera a emissão de certificados (e, nas contas institucionais, o acesso).\n\nO link só funciona uma vez. Se você não criou esta conta, ignore esta mensagem.\n\nEducaTech"),
         };
     }
 }
@@ -231,7 +234,7 @@ public sealed class LearningService(ILearningRepository repository, GradingPolic
     {
         Guard.Text(input.ModuleTitle, 160, "Módulo");
         Guard.Text(input.Title, 160, "Aula");
-        Guard.Text(input.Content, 40000, "Conteúdo");
+        ContentText.Validate(input.Content, input.ContentFormat, 40000, "Conteúdo");
         if (input.Position < 1 || input.Position > 10000) throw new BusinessException("Posição inválida.");
         return repository.SaveLesson(actor, course, input, ct);
     }
@@ -310,20 +313,24 @@ public sealed class LearningService(ILearningRepository repository, GradingPolic
             }
             catch (BusinessException ex) { results.Add(new(operation.OperationId, false, ex.Message)); }
         }
-        return new(results, await repository.Enrollments(user, ct), DateTimeOffset.UtcNow);
+        return new(results, await repository.Enrollments(user, false, ct), DateTimeOffset.UtcNow);
     }
 }
 
 // Exportação dos dados do próprio titular (LGPD). Reaproveita as consultas já filtradas pelo usuário logado.
 public sealed class PersonalDataService(IAcademicRepository academic, ILearningRepository learning, LearningService learningService,
-    INotificationRepository notifications)
+    INotificationRepository notifications, IPersonalDataRepository personalData)
 {
+    public Task<IReadOnlyList<PersonalEnrollmentChangeDto>> EnrollmentChanges(Guid user, CancellationToken ct) =>
+        personalData.EnrollmentChanges(user, ct);
+
     public async Task<PersonalDataExport> Export(Guid user, CancellationToken ct) => new(
         DateTimeOffset.UtcNow,
         await academic.Profile(user, ct),
-        await learning.Enrollments(user, ct),
+        await learning.Enrollments(user, true, ct),
         await academic.Performance(user, user, ct),
         await learningService.Attempts(user, ct, int.MaxValue),
         await academic.Certificates(user, ct),
-        await notifications.All(user, ct));
+        await notifications.All(user, ct),
+        await personalData.History(user, ct));
 }

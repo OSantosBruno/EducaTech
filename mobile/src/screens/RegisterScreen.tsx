@@ -7,7 +7,7 @@ import { useStyles } from "../components/theme";
 import type { ScreenProps } from "../navigation";
 
 export function RegisterScreen({ navigation }: ScreenProps<"Register">) {
-  const { busy, run, setMessage } = useApp();
+  const { busy, run, setMessage, setSession } = useApp();
   const styles = useStyles();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,10 +44,11 @@ export function RegisterScreen({ navigation }: ScreenProps<"Register">) {
       />
       <Text style={styles.muted}>
         Use de 15 a 128 caracteres. Uma frase fácil de lembrar funciona bem; não
-        é preciso misturar símbolos. Depois do cadastro, abra o link que
-        enviaremos ao seu e-mail para ativar a conta. Com e-mail institucional
-        (@educatech.edu.br), a conta é criada com perfil de professor e as
-        disciplinas são atribuídas pela coordenação.
+        é preciso misturar símbolos. Você entra assim que criar a conta;
+        confirme o e-mail pelo link que enviaremos para poder emitir
+        certificados. Com e-mail institucional (@educatech.edu.br), a conta é
+        criada com perfil de professor, precisa da confirmação e da aprovação
+        da coordenação, que também atribui as disciplinas.
       </Text>
       <Button
         disabled={busy}
@@ -56,7 +57,15 @@ export function RegisterScreen({ navigation }: ScreenProps<"Register">) {
           run(async () => {
             const result = await register(name.trim(), email.trim(), password);
             setPassword("");
-            // Sem sessão: a conta só funciona depois da confirmação por e-mail.
+            if ("accessToken" in result) {
+              // Aluno novo entra direto, pelo mesmo caminho do login; o e-mail é exigido só no certificado.
+              setMessage(
+                "Conta criada. Confirme seu e-mail para poder emitir certificados.",
+              );
+              setSession(result);
+              return;
+            }
+            // Pendente (e-mail já cadastrado ou conta institucional): resposta genérica, sem sessão.
             setMessage(result.message);
             navigation.popTo("Login", { email: email.trim() });
           })

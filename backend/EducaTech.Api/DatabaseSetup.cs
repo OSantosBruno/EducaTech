@@ -4,7 +4,7 @@ using Npgsql;
 
 public static class DatabaseSetup
 {
-    public const int CurrentVersion = 14;
+    public const int CurrentVersion = 25;
     public static async Task Migrate(NpgsqlDataSource source)
     {
         await using var connection = await source.OpenConnectionAsync();

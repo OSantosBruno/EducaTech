@@ -30,6 +30,11 @@ export async function checkForumAndRisk({ request, client, admin, teacher, regis
       await registerConfirmed({ name: `${name} Forum`, email: `${name.toLowerCase()}.forum@educatech.test`, password }),
     );
   const [first, second, outsider] = students;
+  // Fixture histórica desde a criação; a matrícula não permite reescrever sua data.
+  await client.query(
+    "INSERT INTO saai.enrollments(user_id,course_id,enrolled_at) VALUES($1,$2,now()-interval '20 days')",
+    [first.user.id, courseId],
+  );
   for (const s of [first, second])
     await request(`/courses/${courseId}/enrollments`, { method: "POST", token: s.accessToken, expected: 204 });
 
@@ -159,10 +164,6 @@ export async function checkForumAndRisk({ request, client, admin, teacher, regis
 
   // ===== Indicadores de risco =====
   // Ana: matriculada há 20 dias, sem nenhuma atividade. Bia: matrícula recente, nota 4,0 e frequência de 60%.
-  await client.query(
-    "UPDATE saai.enrollments SET enrolled_at=now()-interval '20 days' WHERE user_id=$1 AND course_id=$2",
-    [first.user.id, courseId],
-  );
   await client.query(
     "INSERT INTO saai.academic_adjustments(user_id,course_id,actor_id,score,attendance,reason) VALUES($1,$2,$3,40,60,'Lançamento de teste')",
     [second.user.id, courseId, admin.user.id],

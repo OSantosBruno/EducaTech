@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { api } from "../api";
+import { api, getSession } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
 import {
   Card,
@@ -29,12 +29,12 @@ export function PerformanceScreen() {
       setItems(null);
       cached(uid, "performance", () => api<Performance[]>("/me/performance"))
         .then((result) => {
-          if (!active) return;
+          if (!active || getSession()?.user.id !== uid) return;
           setItems(result.data);
           setOffline(result.offline);
         })
         .catch((error: unknown) => {
-          if (!active) return;
+          if (!active || getSession()?.user.id !== uid) return;
           setItems([]);
           setMessage(errorMessage(error));
         });
@@ -57,6 +57,9 @@ export function PerformanceScreen() {
         items.map((item) => (
           <Card key={`${item.courseId}-${item.learningCycle}`}>
             <Heading>{item.courseTitle}</Heading>
+            {item.cancelledAt ? (
+              <Text style={styles.pill}>Cancelada</Text>
+            ) : null}
             <Text style={styles.stat}>Progresso: {item.progress}%</Text>
             <ProgressBar
               value={item.progress}

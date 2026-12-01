@@ -24,6 +24,9 @@ public sealed class AcademicController(IAcademicRepository repository, AcademicS
         logger.LogInformation("Exportação de dados pessoais gerada para a conta {UserId}", Actor);
         return Ok(data);
     }
+    [HttpGet("me/enrollment-changes"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<IReadOnlyList<PersonalEnrollmentChangeDto>>> EnrollmentChanges(CancellationToken ct) =>
+        Ok(await personalData.EnrollmentChanges(Actor, ct));
     // Indicadores de risco: só a equipe com vínculo na disciplina (conferido no repositório).
     [HttpGet("courses/{id:guid}/risk"), Authorize(Policy = "Staff")]
     public async Task<ActionResult<IReadOnlyList<RiskDto>>> Risk(Guid id, [FromQuery] int page = 1, CancellationToken ct = default)
@@ -44,6 +47,14 @@ public sealed class AcademicController(IAcademicRepository repository, AcademicS
     }
     [HttpGet("academic/users/{id:guid}/performance"), Authorize(Policy="Staff")]
     public async Task<ActionResult<IReadOnlyList<PerformanceDto>>> StudentPerformance(Guid id,CancellationToken ct) => Ok(await repository.Performance(Actor,id,ct));
+    [HttpDelete("academic/users/{userId:guid}/courses/{courseId:guid}/enrollment")]
+    public async Task<IActionResult> CancelEnrollment(Guid userId, Guid courseId, [FromServices] ILearningRepository learning, CancellationToken ct)
+    {
+        if (!User.IsInRole("Coordinator") && !User.IsInRole("Admin") && !(User.IsInRole("Student") && Actor == userId))
+            throw new BusinessException("Seu perfil não permite cancelar esta matrícula.", 403);
+        await learning.CancelEnrollment(Actor, userId, courseId, ct);
+        return NoContent();
+    }
     [HttpPost("academic/users/{id:guid}/courses/{course:guid}/records"), Authorize(Policy="Staff")]
     public async Task<IActionResult> Grade(Guid id,Guid course,AcademicRecordInput input,CancellationToken ct) {await service.RecordGrade(Actor,id,course,input,ct);return NoContent();}
     [HttpGet("teachers/{id:guid}/courses"), Authorize(Policy="Staff")]
@@ -64,6 +75,12 @@ public sealed class AcademicController(IAcademicRepository repository, AcademicS
     public async Task<IActionResult> Restart(Guid id,CancellationToken ct) {await repository.Restart(Actor,id,ct);return NoContent();}
     [HttpPost("assessments/{id:guid}/sessions"), Authorize(Policy="Student")]
     public async Task<ActionResult<QuizSessionDto>> Start(Guid id,CancellationToken ct) => Ok(await repository.StartQuiz(Actor,id,ct));
+    [HttpGet("assessment-sessions/{id:guid}"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<PersonalAssessmentSessionDto>> AssessmentSession(Guid id, CancellationToken ct)
+    {
+        var result = await repository.AssessmentSession(Actor, id, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
     [HttpPut("assessment-sessions/{id:guid}/answers"), Authorize(Policy="Student")]
     public async Task<IActionResult> Draft(Guid id,DraftInput input,CancellationToken ct) {await service.SaveDraft(Actor,id,input,ct);return NoContent();}
     [HttpGet("announcements")]

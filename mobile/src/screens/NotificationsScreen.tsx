@@ -37,6 +37,7 @@ const kindIcon: Record<NotificationKind, IconName> = {
   grade: "chart-column",
   certificate: "award",
   calendar: "calendar-days",
+  account: "shield-check",
 };
 
 const dotStyles = ({ palette: p }: Theme) =>
@@ -138,6 +139,10 @@ export function NotificationsScreen({
         return;
       case "calendar":
         navigation.navigate("Calendar");
+        return;
+      case "account":
+        // Lembrete de confirmação de e-mail: o reenvio fica no perfil.
+        navigation.navigate("Profile");
         return;
     }
   };

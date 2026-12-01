@@ -27,7 +27,7 @@ public sealed class SearchRepository(Database db) : ISearchRepository
             JOIN saai.modules m ON m.id=l.module_id JOIN saai.courses c ON c.id=m.course_id
             WHERE NOT l.archived AND {Match("l.title")}
                 AND (saai.fn_can_manage_course($1,c.id)
-                    OR (c.published AND EXISTS(SELECT 1 FROM saai.enrollments e WHERE e.course_id=c.id AND e.user_id=$1)))
+                    OR (c.published AND saai.fn_active_enrollment($1,c.id)))
             ORDER BY l.title,c.title,l.id LIMIT $3
             """, actor, pattern, limit);
         await using var topics = Database.Command(c, $"""

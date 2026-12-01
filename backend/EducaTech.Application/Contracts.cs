@@ -2,14 +2,15 @@ using EducaTech.Domain;
 
 namespace EducaTech.Application;
 
+// EmailConfirmed: alunos entram sem confirmar, mas só emitem certificado depois da confirmação.
 // Anonymized: conta excluída a pedido (LGPD); nome e e-mail já são substitutos.
-public sealed record UserDto(Guid Id, string Name, string Email, string Role, bool Active, bool Pending = false, bool Anonymized = false);
+public sealed record UserDto(Guid Id, string Name, string Email, string Role, bool Active, bool EmailConfirmed, bool Pending = false, bool Anonymized = false);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record RegisterRequest(string Name, string Email, string Password, ProfileInput? Profile = null);
 public sealed record RefreshRequest(string? RefreshToken);
 public sealed record SessionDto(string AccessToken, string? RefreshToken, DateTimeOffset ExpiresAt, UserDto User);
 public sealed record SessionResult(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt, UserDto User);
-// Cadastro não abre sessão: a conta só entra depois de confirmar o e-mail.
+// Resposta 202 do cadastro sem sessão: e-mail já cadastrado (resposta genérica) ou conta institucional pendente.
 public sealed record PendingRegistrationDto(bool Pending, string Message);
 public sealed record ConfirmEmailRequest(string Token);
 public sealed record EmailRequest(string Email);
@@ -21,13 +22,15 @@ public sealed record CourseInput(string Title, string Description, bool Publishe
     string? Color = null, string? Icon = null);
 public sealed record CourseDto(Guid Id, string Title, string Description, bool Published, int LessonCount, bool Sequential = false, int WorkloadHours = 2, bool CanManage = false,
     string Color = CourseAppearance.DefaultColor, string Icon = CourseAppearance.DefaultIcon);
-public sealed record LessonInput(Guid? ModuleId, string ModuleTitle, string Title, string Content, int Position, DateTimeOffset? AvailableFrom = null);
-public sealed record LessonDto(Guid Id, Guid ModuleId, string ModuleTitle, string Title, string Content, int Position, bool Completed, bool Available = true, int LearningCycle = 1, int ModulePosition = 1, DateTimeOffset? AvailableFrom = null);
+public sealed record LessonInput(Guid? ModuleId, string ModuleTitle, string Title, string Content, int Position, DateTimeOffset? AvailableFrom = null,
+    string ContentFormat = "plain");
+public sealed record LessonDto(Guid Id, Guid ModuleId, string ModuleTitle, string Title, string Content, string ContentFormat, string? ContentHtml,
+    int Position, bool Completed, bool Available = true, int LearningCycle = 1, int ModulePosition = 1, DateTimeOffset? AvailableFrom = null);
 // Tela própria da atividade: conteúdo só quando liberada; anterior/próxima seguem a ordem da disciplina.
 public sealed record LessonDetailDto(Guid Id, Guid CourseId, string CourseTitle, bool Sequential, Guid ModuleId, string ModuleTitle, int ModulePosition,
-    string Title, string Content, int Position, bool Completed, bool Available, DateTimeOffset? AvailableFrom, int LearningCycle,
+    string Title, string Content, string ContentFormat, string? ContentHtml, int Position, bool Completed, bool Available, DateTimeOffset? AvailableFrom, int LearningCycle,
     Guid? PreviousId, Guid? NextId, bool CanUndo, string? UndoBlockedReason);
-public sealed record EnrollmentDto(Guid Id, Guid CourseId, string CourseTitle, int TotalLessons, int CompletedLessons, decimal Progress, int LearningCycle = 1);
+public sealed record EnrollmentDto(Guid Id, Guid CourseId, string CourseTitle, int TotalLessons, int CompletedLessons, decimal Progress, int LearningCycle = 1, DateTimeOffset? CancelledAt = null);
 public sealed record OptionInput(string Text, bool Correct);
 public sealed record QuestionInput(string Prompt, IReadOnlyList<OptionInput> Options, string? Explanation = null);
 // DrawCount vazio = todas as questões ativas a cada sessão. MaxAttempts: tentativas por aluno (1 a 20; vale a maior nota).
@@ -130,7 +133,8 @@ public interface ILearningRepository
     Task<IReadOnlyList<LessonDto>> Lessons(Guid user, Guid course, bool staff, CancellationToken ct);
     Task<LessonDetailDto?> Lesson(Guid user, Guid lesson, bool staff, CancellationToken ct);
     Task Enroll(Guid user, Guid course, CancellationToken ct);
-    Task<IReadOnlyList<EnrollmentDto>> Enrollments(Guid user, CancellationToken ct);
+    Task<IReadOnlyList<EnrollmentDto>> Enrollments(Guid user, bool includeCancelled, CancellationToken ct);
+    Task CancelEnrollment(Guid actor, Guid user, Guid course, CancellationToken ct);
     Task Complete(Guid user, ProgressOperation operation, CancellationToken ct);
     Task Undo(Guid user, ProgressOperation operation, CancellationToken ct);
     Task UndoCompletion(Guid user, Guid lesson, CancellationToken ct);
