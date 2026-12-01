@@ -4,9 +4,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { api } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
 import { Icon } from "../components/icon";
+import { RichText } from "../components/RichText";
 import {
   Button,
   Card,
+  ChoiceGroup,
   EmptyState,
   Field,
   Heading,
@@ -17,7 +19,7 @@ import {
 import { useStyles, useTheme } from "../components/theme";
 import type { ScreenProps } from "../navigation";
 import { cached } from "../storage";
-import type { ForumPost, ForumRole, ForumTopic } from "../types";
+import type { ContentFormat, ForumPost, ForumRole, ForumTopic } from "../types";
 
 const roleLabel: Record<ForumRole, string> = {
   Student: "Aluno",
@@ -44,9 +46,12 @@ export function ForumTopicScreen({
   const [topic, setTopic] = useState<ForumTopic | null>(null);
   const [loading, setLoading] = useState(true);
   const [reply, setReply] = useState("");
-  const [editing, setEditing] = useState<{ id: string; body: string } | null>(
-    null,
-  );
+  const [replyFormat, setReplyFormat] = useState<ContentFormat>("plain");
+  const [editing, setEditing] = useState<{
+    id: string;
+    body: string;
+    contentFormat: ContentFormat;
+  } | null>(null);
 
   const load = useCallback(async () => {
     const result = await cached(uid, `forum.topic.${topicId}`, () =>
@@ -68,9 +73,11 @@ export function ForumTopicScreen({
   const sendReply = () =>
     run(async () => {
       await api<{ id: string }>(`/forum/topics/${topicId}/posts`, "POST", {
-        body: reply.trim(),
+        body: replyFormat === "markdown" ? reply : reply.trim(),
+        contentFormat: replyFormat,
       });
       setReply("");
+      setReplyFormat("plain");
       await load();
     });
 
@@ -78,7 +85,10 @@ export function ForumTopicScreen({
     run(async () => {
       if (!editing) return;
       await api<void>(`/forum/posts/${editing.id}`, "PUT", {
-        body: editing.body.trim(),
+        body: editing.contentFormat === "markdown"
+          ? editing.body
+          : editing.body.trim(),
+        contentFormat: editing.contentFormat,
       });
       setEditing(null);
       await load();
@@ -164,11 +174,22 @@ export function ForumTopicScreen({
             )}
             {isEditing ? (
               <>
+                <ChoiceGroup<ContentFormat>
+                  label="Formato da mensagem"
+                  value={editing.contentFormat}
+                  onChange={(contentFormat) => {
+                    if (!busy) setEditing({ ...editing, contentFormat });
+                  }}
+                  options={[
+                    { value: "plain", label: "Texto puro" },
+                    { value: "markdown", label: "Markdown" },
+                  ]}
+                />
                 <Field
                   label="Editar mensagem"
                   value={editing.body}
                   onChangeText={(value) =>
-                    setEditing({ id: post.id, body: value })
+                    setEditing({ ...editing, body: value })
                   }
                   maxLength={4000}
                   multiline
@@ -186,9 +207,11 @@ export function ForumTopicScreen({
                 />
               </>
             ) : post.body !== null ? (
-              <Text selectable style={styles.body}>
-                {post.body}
-              </Text>
+              <RichText
+                raw={post.body}
+                contentFormat={post.contentFormat}
+                html={post.bodyHtml}
+              />
             ) : null}
             {post.mine && post.canEdit && !isEditing && post.body !== null && (
               <Button
@@ -200,7 +223,11 @@ export function ForumTopicScreen({
                 disabled={busy}
                 onPress={() => {
                   const body = post.body;
-                  if (body !== null) setEditing({ id: post.id, body });
+                  if (body !== null) setEditing({
+                    id: post.id,
+                    body,
+                    contentFormat: post.contentFormat ?? "plain",
+                  });
                 }}
               />
             )}
@@ -230,6 +257,15 @@ export function ForumTopicScreen({
       {!topic.hidden && (
         <Card>
           <Heading>Responder</Heading>
+          <ChoiceGroup<ContentFormat>
+            label="Formato da mensagem"
+            value={replyFormat}
+            onChange={(value) => { if (!busy) setReplyFormat(value); }}
+            options={[
+              { value: "plain", label: "Texto puro" },
+              { value: "markdown", label: "Markdown" },
+            ]}
+          />
           <Field
             label="Sua resposta"
             value={reply}

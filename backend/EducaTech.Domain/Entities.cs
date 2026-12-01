@@ -25,7 +25,8 @@ public sealed class User : Entity
     public int TokenVersion { get; private set; }
     // Conta institucional criada na V1.3: inativa até a aprovação da administração.
     public bool PendingApproval { get; private set; }
-    // Desde a V1.4, a conta só entra depois de confirmar o e-mail pelo link de uso único.
+    // Confirmação pelo link de uso único (V1.4). O aluno entra sem confirmar e só precisa da confirmação para
+    // emitir certificado (regra do banco); contas institucionais só entram depois de confirmar.
     public bool EmailConfirmed { get; private set; }
 
     public User(Guid id, string name, string email, string passwordHash, UserRole role,
@@ -44,7 +45,7 @@ public sealed class User : Entity
     }
 
     // Cadastro público: o perfil vem da política de e-mail, nunca de dados enviados pelo cliente.
-    // A conta nasce ativa, mas só entra depois de confirmar o e-mail.
+    // A conta nasce sem confirmação de e-mail; o aluno já entra, a conta institucional aguarda aprovação.
     public static User Register(string name, string email, EmailAccessPolicy policy) =>
         new(Guid.NewGuid(), name, email, "", policy.Resolve(Guard.Email(email)), emailConfirmed: false);
 

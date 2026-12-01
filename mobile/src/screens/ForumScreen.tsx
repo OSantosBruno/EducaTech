@@ -7,6 +7,7 @@ import { Icon } from "../components/icon";
 import {
   Button,
   Card,
+  ChoiceGroup,
   EmptyState,
   Field,
   Heading,
@@ -18,7 +19,7 @@ import {
 import { useStyles, useTheme } from "../components/theme";
 import type { ScreenProps } from "../navigation";
 import { cached } from "../storage";
-import type { ForumTopicSummary } from "../types";
+import type { ContentFormat, ForumTopicSummary } from "../types";
 
 const PAGE_SIZE = 50;
 const formatDate = (iso: string) => new Date(iso).toLocaleString("pt-BR");
@@ -33,6 +34,7 @@ export function ForumScreen({ navigation, route }: ScreenProps<"Forum">) {
   const [topics, setTopics] = useState<ForumTopicSummary[] | null>(null);
   const [topicTitle, setTopicTitle] = useState("");
   const [body, setBody] = useState("");
+  const [contentFormat, setContentFormat] = useState<ContentFormat>("plain");
 
   useFocusEffect(
     useCallback(() => {
@@ -62,10 +64,15 @@ export function ForumScreen({ navigation, route }: ScreenProps<"Forum">) {
       const created = await api<{ id: string }>(
         `/courses/${courseId}/forum`,
         "POST",
-        { title: topicTitle.trim(), body: body.trim() },
+        {
+          title: topicTitle.trim(),
+          body: contentFormat === "markdown" ? body : body.trim(),
+          contentFormat,
+        },
       );
       setTopicTitle("");
       setBody("");
+      setContentFormat("plain");
       navigation.navigate("ForumTopic", { topicId: created.id });
     });
 
@@ -135,6 +142,15 @@ export function ForumScreen({ navigation, route }: ScreenProps<"Forum">) {
           value={topicTitle}
           onChangeText={setTopicTitle}
           maxLength={160}
+        />
+        <ChoiceGroup<ContentFormat>
+          label="Formato da mensagem"
+          value={contentFormat}
+          onChange={(value) => { if (!busy) setContentFormat(value); }}
+          options={[
+            { value: "plain", label: "Texto puro" },
+            { value: "markdown", label: "Markdown" },
+          ]}
         />
         <Field
           label="Mensagem"

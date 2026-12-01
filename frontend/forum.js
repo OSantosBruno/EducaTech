@@ -1,6 +1,7 @@
-// Fórum por disciplina e indicadores de risco (V1.5). Todo texto vindo da API passa por escape().
+// Fórum por disciplina e indicadores de risco (V1.5). Texto puro escapado; Markdown derivado pela API.
 import { api } from "./api.js?v=1.5";
-import { button, escape, field, head, pager, roles } from "./academic.js?v=1.5";
+import { button, contentFormatField, escape, field, head, pager, roles } from "./academic.js?v=1.5";
+import { renderRichText } from "./rich-text.js";
 
 const when = (value) => new Date(value).toLocaleString("pt-BR");
 const crumbs = (items) =>
@@ -34,7 +35,7 @@ export async function forumPage(courseId, page = 1) {
     ["#cursos", "Disciplinas"],
     [`#curso/${courseId}`, title],
     ["", "Fórum"],
-  ])}${head("Fórum da disciplina", title, "Tire dúvidas e troque ideias com a turma e a equipe. Mensagens ofensivas ou discriminatórias são ocultadas pela equipe.")}<div class="split"><section class="stack">${list}${pager(page, topics.length, "forum")}</section><aside class="card"><form id="forum-topic-form" class="form" data-id="${courseId}"><h2>Novo tópico</h2>${field("Título", "title", "text", "", 'required maxlength="160"')}<label class="field">Mensagem<textarea name="body" required maxlength="4000" rows="6"></textarea></label><p class="notice error" role="alert" data-form-error hidden></p><button class="btn" type="submit">Publicar tópico</button></form></aside></div>`;
+  ])}${head("Fórum da disciplina", title, "Tire dúvidas e troque ideias com a turma e a equipe. Mensagens ofensivas ou discriminatórias são ocultadas pela equipe.")}<div class="split"><section class="stack">${list}${pager(page, topics.length, "forum")}</section><aside class="card"><form id="forum-topic-form" class="form" data-id="${courseId}"><h2>Novo tópico</h2>${field("Título", "title", "text", "", 'required maxlength="160"')}${contentFormatField("Formato da mensagem")}<label class="field">Mensagem<textarea name="body" required maxlength="4000" rows="6"></textarea></label><p class="notice error" role="alert" data-form-error hidden></p><button class="btn" type="submit">Publicar tópico</button></form></aside></div>`;
 }
 
 function post(p) {
@@ -53,7 +54,7 @@ function post(p) {
         )
       : "",
   ].join("");
-  return `<article class="card forum-post" aria-label="Mensagem de ${name}"><header class="forum-meta"><strong>${name}</strong> <span class="badge">${roles[p.authorRole] || "Usuário"}</span> <span class="muted">${when(p.createdAt)}${p.editedAt ? " (editada)" : ""}</span></header>${hiddenNote}${p.body !== null ? `<p class="forum-body">${escape(p.body)}</p>` : ""}${actions ? `<div class="actions">${actions}</div>` : ""}<div data-forum-editor="${p.id}"></div></article>`;
+  return `<article class="card forum-post" aria-label="Mensagem de ${name}"><header class="forum-meta"><strong>${name}</strong> <span class="badge">${roles[p.authorRole] || "Usuário"}</span> <span class="muted">${when(p.createdAt)}${p.editedAt ? " (editada)" : ""}</span></header>${hiddenNote}${p.body !== null ? `<div class="forum-body">${renderRichText(p.body, p.contentFormat, p.bodyHtml)}</div>` : ""}${actions ? `<div class="actions">${actions}</div>` : ""}<div data-forum-editor="${p.id}"></div></article>`;
 }
 
 export async function topicPage(topicId) {
@@ -72,13 +73,14 @@ export async function topicPage(topicId) {
     [`#curso/${topic.courseId}`, topic.courseTitle],
     [`#forum/${topic.courseId}`, "Fórum"],
     ["", topic.title],
-  ])}${head("Fórum da disciplina", topic.title, topic.courseTitle, hideTopic)}${topic.hidden ? `<p class="notice">Tópico oculto para os alunos.${topic.hiddenReason ? ` Motivo: ${escape(topic.hiddenReason)}` : ""}</p>` : ""}<div data-forum-editor="${topic.id}"></div><section class="stack">${topic.posts.map(post).join("")}</section>${topic.hidden ? "" : `<form id="forum-reply-form" class="card form content-block" data-id="${topic.id}"><h2>Responder</h2><label class="field">Sua resposta<textarea name="body" required maxlength="4000" rows="5"></textarea></label><p class="notice error" role="alert" data-form-error hidden></p><button class="btn" type="submit">Publicar resposta</button></form>`}`;
+  ])}${head("Fórum da disciplina", topic.title, topic.courseTitle, hideTopic)}${topic.hidden ? `<p class="notice">Tópico oculto para os alunos.${topic.hiddenReason ? ` Motivo: ${escape(topic.hiddenReason)}` : ""}</p>` : ""}<div data-forum-editor="${topic.id}"></div><section class="stack">${topic.posts.map(post).join("")}</section>${topic.hidden ? "" : `<form id="forum-reply-form" class="card form content-block" data-id="${topic.id}"><h2>Responder</h2>${contentFormatField("Formato da mensagem")}<label class="field">Sua resposta<textarea name="body" required maxlength="4000" rows="5"></textarea></label><p class="notice error" role="alert" data-form-error hidden></p><button class="btn" type="submit">Publicar resposta</button></form>`}`;
 }
 
 // Formulários abertos no lugar da mensagem (edição) ou do tópico (motivo da ocultação).
 export function editForm(postId) {
-  const body = currentTopic?.posts.find((p) => p.id === postId)?.body || "";
-  return `<form class="forum-edit-form form" data-id="${postId}"><label class="field">Editar mensagem<textarea name="body" required maxlength="4000" rows="5">${escape(body)}</textarea></label><p class="muted">Você pode editar por até 15 minutos depois de publicar. O texto anterior fica guardado.</p><p class="notice error" role="alert" data-form-error hidden></p><div class="actions"><button class="btn" type="submit">Salvar mensagem</button></div></form>`;
+  const post = currentTopic?.posts.find((p) => p.id === postId);
+  const body = post?.body ?? "";
+  return `<form class="forum-edit-form form" data-id="${postId}">${contentFormatField("Formato da mensagem", post?.contentFormat)}<label class="field">Editar mensagem<textarea name="body" required maxlength="4000" rows="5">\n${escape(body)}</textarea></label><p class="muted">Você pode editar por até 15 minutos depois de publicar. O texto anterior fica guardado.</p><p class="notice error" role="alert" data-form-error hidden></p><div class="actions"><button class="btn" type="submit">Salvar mensagem</button></div></form>`;
 }
 export function reasonForm(id, kind) {
   return `<form class="forum-hide-form form" data-id="${id}" data-kind="${kind}">${field("Motivo (aparece para a turma)", "reason", "text", "", 'required maxlength="300"')}<p class="notice error" role="alert" data-form-error hidden></p><button class="btn danger" type="submit">${kind === "topic" ? "Ocultar tópico" : "Ocultar mensagem"}</button></form>`;

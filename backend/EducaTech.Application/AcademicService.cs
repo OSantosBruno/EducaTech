@@ -130,13 +130,14 @@ public sealed class NotificationService(INotificationRepository repository)
 public sealed class ForumService(IForumRepository repository)
 {
     public Task<Guid> CreateTopic(Guid actor, Guid course, ForumTopicInput input, CancellationToken ct) =>
-        repository.CreateTopic(actor, course, Guard.Text(input.Title, 160, "Título"), Guard.Text(input.Body, 4000, "Mensagem"), ct);
+        repository.CreateTopic(actor, course, Guard.Text(input.Title, 160, "Título"),
+            ContentText.Normalize(input.Body, input.ContentFormat, 4000, "Mensagem"), input.ContentFormat, ct);
 
     public Task<Guid> Reply(Guid actor, Guid topic, ForumPostInput input, CancellationToken ct) =>
-        repository.Reply(actor, topic, Guard.Text(input.Body, 4000, "Mensagem"), ct);
+        repository.Reply(actor, topic, ContentText.Normalize(input.Body, input.ContentFormat, 4000, "Mensagem"), input.ContentFormat, ct);
 
     public Task EditPost(Guid actor, Guid post, ForumPostInput input, CancellationToken ct) =>
-        repository.EditPost(actor, post, Guard.Text(input.Body, 4000, "Mensagem"), ct);
+        repository.EditPost(actor, post, ContentText.Normalize(input.Body, input.ContentFormat, 4000, "Mensagem"), input.ContentFormat, ct);
 
     public Task HidePost(Guid actor, Guid post, ForumHideInput input, CancellationToken ct) =>
         repository.HidePost(actor, post, Reason(input), ct);

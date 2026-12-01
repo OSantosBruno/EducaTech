@@ -285,11 +285,11 @@ export async function checkSecurityHardening({
     expected: 409,
   });
   const reRegistered = Date.now();
-  await request("/auth/register", {
-    method: "POST",
-    body: { name: "Nova Conta", email, password },
-    expected: 202,
-  });
+  // O e-mail liberado é uma conta nova de aluno: o cadastro abre sessão (025).
+  const reborn = (
+    await request("/auth/register", { method: "POST", body: { name: "Nova Conta", email, password } })
+  ).data;
+  check(reborn.user.id !== ownerId, true);
   const fresh = await waitForToken(mailDir, email, "confirmar", { after: reRegistered });
   await request("/auth/confirm-email", { method: "POST", body: { token: fresh }, expected: 204 });
   const again = (await request("/auth/login", { method: "POST", body: { email, password } })).data;

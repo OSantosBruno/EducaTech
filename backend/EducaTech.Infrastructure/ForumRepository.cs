@@ -5,7 +5,7 @@ using Npgsql;
 namespace EducaTech.Infrastructure;
 
 // Leitura com filtros de participação; toda escrita passa pelas procedures sp_forum_* (SECURITY DEFINER).
-public sealed class ForumRepository(Database db) : IForumRepository
+public sealed class ForumRepository(Database db, IRichTextRenderer richText) : IForumRepository
 {
     private static readonly TimeSpan EditWindow = TimeSpan.FromMinutes(15);
 
@@ -51,7 +51,7 @@ public sealed class ForumRepository(Database db) : IForumRepository
         if (!member || (hidden && !staff)) return null;
         await using var cmd = Database.Command(c, """
             SELECT p.id,p.author_id,u.name,u.role,p.body,p.created_at,p.edited_at,p.hidden_at IS NOT NULL,p.hidden_by=p.author_id,p.hidden_reason,
-                clock_timestamp()
+                clock_timestamp(),p.content_format
             FROM saai.forum_posts p JOIN saai.users u ON u.id=p.author_id
             WHERE p.topic_id=$1 ORDER BY p.created_at,p.id
             """, topic);
@@ -63,24 +63,27 @@ public sealed class ForumRepository(Database db) : IForumRepository
             var postHidden = rows.GetBoolean(7);
             var created = rows.GetFieldValue<DateTimeOffset>(5);
             var now = rows.GetFieldValue<DateTimeOffset>(10);
+            var body = postHidden && !(mine || staff) ? null : rows.GetString(4);
+            var format = rows.GetString(11);
+            var html = body is not null && format == "markdown" ? richText.RenderMarkdown(body) : null;
             posts.Add(new(rows.GetGuid(0), rows.GetString(2), rows.GetString(3),
-                postHidden && !(mine || staff) ? null : rows.GetString(4), created,
+                body, created,
                 rows.IsDBNull(6) ? null : rows.GetFieldValue<DateTimeOffset>(6), postHidden,
                 postHidden && !rows.IsDBNull(8) && rows.GetBoolean(8), rows.IsDBNull(9) ? null : rows.GetString(9),
-                mine, mine && !postHidden && now <= created + EditWindow, !postHidden && (mine || staff)));
+                mine, mine && !postHidden && now <= created + EditWindow, !postHidden && (mine || staff), format, html));
         }
         return new ForumTopicDto(topic, course, courseTitle, title, hidden, reason, !hidden && (author == actor || staff), staff, posts);
     }, ct);
 
-    public Task<Guid> CreateTopic(Guid actor, Guid course, string title, string body, CancellationToken ct) => db.Write(actor, c =>
-        Call(c, "CALL saai.sp_forum_create_topic($1,$2,$3,$4,NULL::uuid)", ct, actor, course, title, body), ct);
+    public Task<Guid> CreateTopic(Guid actor, Guid course, string title, string body, string contentFormat, CancellationToken ct) => db.Write(actor, c =>
+        Call(c, "CALL saai.sp_forum_create_topic($1,$2,$3,$4,$5,NULL::uuid)", ct, actor, course, title, body, contentFormat), ct);
 
-    public Task<Guid> Reply(Guid actor, Guid topic, string body, CancellationToken ct) => db.Write(actor, c =>
-        Call(c, "CALL saai.sp_forum_reply($1,$2,$3,NULL::uuid)", ct, actor, topic, body), ct);
+    public Task<Guid> Reply(Guid actor, Guid topic, string body, string contentFormat, CancellationToken ct) => db.Write(actor, c =>
+        Call(c, "CALL saai.sp_forum_reply($1,$2,$3,$4,NULL::uuid)", ct, actor, topic, body, contentFormat), ct);
 
-    public Task EditPost(Guid actor, Guid post, string body, CancellationToken ct) => db.Write(actor, async c =>
+    public Task EditPost(Guid actor, Guid post, string body, string contentFormat, CancellationToken ct) => db.Write(actor, async c =>
     {
-        await using var cmd = Database.Command(c, "CALL saai.sp_forum_edit_post($1,$2,$3)", actor, post, body);
+        await using var cmd = Database.Command(c, "CALL saai.sp_forum_edit_post($1,$2,$3,$4)", actor, post, body, contentFormat);
         return await cmd.ExecuteNonQueryAsync(ct);
     }, ct);
 

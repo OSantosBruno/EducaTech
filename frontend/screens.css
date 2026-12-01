@@ -491,15 +491,24 @@ td ul {
 .quiz-progress {
   margin-bottom: var(--space-4);
 }
+/* Selo e valor alinhados pelo centro, acima da barra (mesmo padrão do progresso da disciplina). */
+.quiz-progress .progress-label {
+  align-items: center;
+  gap: var(--space-3);
+}
 .question {
+  /* Fieldset cresce até o conteúdo por padrão; links longos não podem alargar a prova. */
+  min-width: 0;
   margin: var(--space-4) 0 0;
   padding: 0;
   border: 0;
 }
 .question legend {
+  max-width: 100%;
   padding: 0;
   margin-bottom: var(--space-4);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.7;
@@ -541,7 +550,9 @@ td ul {
   font-weight: 700;
 }
 .option span {
+  min-width: 0;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .quiz-result,
 .quiz-review {
@@ -931,6 +942,103 @@ td ul {
   margin-top: var(--space-3);
 }
 
+/* Markdown textual derivado pela API; texto puro mantém a apresentação anterior. */
+.lesson-page .lesson-content,
+.forum-post .forum-body {
+  min-width: 0;
+  max-width: min(72ch, 100%);
+}
+.rich-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rich-text--plain {
+  white-space: pre-wrap;
+}
+.rich-text--markdown,
+.rich-text-error {
+  white-space: normal;
+}
+.rich-text--markdown :is(p, ul, ol, blockquote, pre) {
+  margin: 0 0 var(--space-4);
+}
+.rich-text--markdown :is(h2, h3, h4, h5, h6) {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.rich-text--markdown h2 {
+  font-size: var(--text-lg);
+}
+.rich-text--markdown > :first-child {
+  margin-top: 0;
+}
+.rich-text--markdown > :last-child,
+.rich-text--markdown li > :last-child,
+.rich-text--markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.rich-text--markdown :is(ul, ol) {
+  padding-inline-start: var(--space-6);
+}
+.rich-text--markdown li + li {
+  margin-top: var(--space-1);
+}
+.rich-text--markdown li > :is(ul, ol) {
+  margin-top: var(--space-2);
+}
+.rich-text--markdown blockquote {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 1px solid var(--color-line);
+  color: var(--color-ink-muted);
+}
+.rich-text--markdown code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: monospace;
+  font-size: 0.9em;
+}
+.rich-text--markdown pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-paper);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.rich-text--markdown pre code {
+  padding: 0;
+  border-radius: 0;
+  white-space: inherit;
+}
+.rich-text--markdown hr {
+  margin: var(--space-6) 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.rich-text--markdown a {
+  color: var(--color-violet);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  overflow-wrap: anywhere;
+}
+.rich-text--markdown a:hover {
+  color: var(--color-violet-strong);
+}
+.rich-text--markdown a:focus-visible {
+  outline: 3px solid var(--color-violet);
+  outline-offset: 2px;
+}
+
 /* ===== Busca rápida (Ctrl+K) ===== */
 .search-dialog,
 .notifications-panel {
@@ -961,9 +1069,6 @@ td ul {
   border: 0;
   padding-left: 0;
   font-size: var(--text-lg);
-}
-.search-form input:focus-visible {
-  outline: none;
 }
 kbd {
   padding: 2px 6px;

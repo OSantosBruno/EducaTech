@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { api } from "../api";
+import { api, getSession } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
-import { cached } from "../storage";
+import { cached, enrollCourse } from "../storage";
 import {
   Button,
   Card,
@@ -113,9 +113,15 @@ export function CoursesScreen({ navigation }: ScreenProps<"Courses">) {
                       student &&
                       !enrollments.some((item) => item.courseId === course.id)
                     ) {
-                      await api(`/courses/${course.id}/enrollments`, "POST");
+                      const result = await enrollCourse(uid, course.id);
+                      if (getSession()?.user.id !== uid) return;
+                      if (result.cacheError)
+                        throw new Error(
+                          "A matrícula foi confirmada no servidor, mas não foi possível atualizar os dados deste aparelho. Recarregue a disciplina.",
+                        );
                       await refreshOverview();
                     }
+                    if (getSession()?.user.id !== uid) return;
                     navigation.navigate("Course", {
                       courseId: course.id,
                       title: course.title,

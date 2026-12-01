@@ -1,4 +1,5 @@
 export type Role = "Student" | "Teacher" | "Coordinator" | "Admin";
+export type ContentFormat = "plain" | "markdown";
 export interface User {
   id: string;
   name: string;
@@ -8,8 +9,10 @@ export interface User {
   pending: boolean;
   // Conta excluída a pedido (LGPD); só aparece na lista da administração.
   anonymized: boolean;
+  // Aluno não confirmado usa a plataforma, mas só emite certificado depois de confirmar o e-mail.
+  emailConfirmed: boolean;
 }
-// Cadastro sempre devolve 202: a conta só é ativada pelo link enviado por e-mail.
+// 202 genérico: e-mail já cadastrado ou conta institucional aguardando confirmação e aprovação.
 export interface PendingRegistration {
   pending: true;
   message: string;
@@ -20,6 +23,8 @@ export interface Session {
   expiresAt: string;
   user: User;
 }
+// Aluno novo recebe a sessão (200); os demais casos seguem pendentes (202).
+export type RegistrationResult = Session | PendingRegistration;
 export interface Course {
   id: string;
   title: string;
@@ -36,6 +41,8 @@ export interface Lesson {
   moduleTitle: string;
   title: string;
   content: string;
+  contentFormat: ContentFormat;
+  contentHtml: string | null;
   completed: boolean;
   position: number;
   available: boolean;
@@ -53,6 +60,8 @@ export interface LessonDetail {
   modulePosition: number;
   title: string;
   content: string;
+  contentFormat: ContentFormat;
+  contentHtml: string | null;
   position: number;
   completed: boolean;
   available: boolean;
@@ -63,6 +72,18 @@ export interface LessonDetail {
   canUndo: boolean;
   undoBlockedReason: string | null;
 }
+export interface LessonAttachmentDto {
+  id: string;
+  lessonId: string;
+  fileName: string;
+  byteLength: number;
+  archived: boolean;
+  createdAt: string;
+}
+export interface AttachmentListDto {
+  canManage: boolean;
+  items: LessonAttachmentDto[];
+}
 export interface Enrollment {
   id: string;
   courseId: string;
@@ -71,6 +92,7 @@ export interface Enrollment {
   completedLessons: number;
   progress: number;
   learningCycle: number;
+  cancelledAt: string | null;
 }
 export interface AssessmentSummary {
   id: string;
@@ -180,6 +202,7 @@ export interface Performance {
   completedLessons: number;
   totalLessons: number;
   learningCycle: number;
+  cancelledAt: string | null;
 }
 export interface ForumTopicSummary {
   id: string;
@@ -196,6 +219,8 @@ export interface ForumPost {
   authorName: string;
   authorRole: ForumRole;
   body: string | null;
+  contentFormat: ContentFormat;
+  bodyHtml: string | null;
   createdAt: string;
   editedAt: string | null;
   hidden: boolean;
@@ -238,7 +263,8 @@ export type NotificationKind =
   | "forum_reply"
   | "grade"
   | "certificate"
-  | "calendar";
+  | "calendar"
+  | "account";
 export interface AppNotification {
   id: string;
   kind: NotificationKind;
@@ -253,6 +279,238 @@ export interface AppNotification {
 export interface NotificationPage {
   unread: number;
   items: AppNotification[];
+}
+
+export interface CohortInput {
+  title: string;
+  description: string;
+}
+export interface CohortMemberInput {
+  userId: string;
+}
+export interface CohortDto {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  title: string;
+  description: string;
+  archived: boolean;
+  canManage: boolean;
+  activeMember: boolean;
+  activeMembers: number;
+}
+export interface CohortMemberDto {
+  userId: string;
+  name: string;
+  registrationNumber: string;
+  active: boolean;
+  joinedAt: string;
+  leftAt: string | null;
+}
+export interface AcademicUserDto {
+  id: string;
+  name: string;
+  role: Role;
+  registrationNumber: string;
+}
+export interface PersonalCohortMembershipDto {
+  cohortId: string;
+  courseId: string;
+  title: string;
+  archived: boolean;
+  joinedAt: string;
+  leftAt: string | null;
+}
+
+export interface MeetingInput {
+  startsAt: string;
+  title: string;
+  content: string;
+}
+export interface MeetingDto {
+  id: string;
+  cohortId: string;
+  cohortTitle: string;
+  cohortArchived: boolean;
+  courseId: string;
+  courseTitle: string;
+  startsAt: string;
+  title: string;
+  content: string;
+  archived: boolean;
+  canManage: boolean;
+  present: boolean | null;
+  recordedAt: string | null;
+}
+export interface AttendanceRowDto {
+  userId: string;
+  name: string;
+  registrationNumber: string;
+  activeMember: boolean;
+  present: boolean | null;
+  reason: string | null;
+  recordedAt: string | null;
+}
+export interface AttendanceEntryInput {
+  userId: string;
+  present: boolean;
+  reason: string;
+}
+export interface AttendanceBatchInput {
+  records: AttendanceEntryInput[];
+}
+export interface PersonalAttendanceDto {
+  id: string;
+  meetingId: string;
+  cohortId: string;
+  courseId: string;
+  startsAt: string;
+  title: string;
+  present: boolean;
+  reason: string;
+  createdAt: string;
+}
+export interface PersonalMeetingDto {
+  id: string;
+  cohortId: string;
+  startsAt: string;
+  title: string;
+  content: string;
+  archived: boolean;
+  createdAt: string;
+}
+
+export interface PersonalDataProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  registrationNumber: string;
+  cpf: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+}
+export interface PersonalDataAnswer {
+  attemptId: string;
+  questionId: string;
+  optionId: string;
+}
+export interface PersonalDataDraft {
+  sessionId: string;
+  assessmentId: string;
+  questionId: string;
+  optionId: string;
+}
+export interface PersonalDataAssessmentSession {
+  id: string;
+  assessmentId: string;
+  startedAt: string;
+  deadline: string;
+  closedAt: string | null;
+  attemptId: string | null;
+}
+export interface PersonalDataForumTopic {
+  id: string;
+  courseId: string;
+  title: string;
+  createdAt: string;
+  lastPostAt: string;
+  hiddenAt: string | null;
+  hiddenReason: string | null;
+}
+export interface PersonalDataForumPost {
+  id: string;
+  topicId: string;
+  body: string;
+  contentFormat: ContentFormat;
+  createdAt: string;
+  editedAt: string | null;
+  hiddenAt: string | null;
+  hiddenReason: string | null;
+}
+export interface PersonalDataForumRevision {
+  // Identificador bigint decimal preservado como texto, sem perda de precisão.
+  id: string;
+  postId: string;
+  body: string;
+  contentFormat: ContentFormat;
+  replacedAt: string;
+}
+export interface PersonalDataLessonProgress {
+  lessonId: string;
+  learningCycle: number;
+  completedAt: string;
+}
+export interface PersonalDataCompletionReversal extends PersonalDataLessonProgress {
+  id: string;
+  revertedAt: string;
+}
+export interface PersonalDataAcademicRecord {
+  id: string;
+  courseId: string;
+  // Nota registrada na escala de 0 a 100, sem recálculo pelo cliente.
+  score: number;
+  attendance: number | null;
+  reason: string;
+  createdAt: string;
+}
+export interface PersonalDataAuthoredNotice {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: string;
+}
+export interface PersonalEnrollmentChangeDto {
+  id: string;
+  enrollmentId: string;
+  courseId: string;
+  kind: "enrolled" | "cancelled" | "reactivated";
+  occurredAt: string;
+}
+export interface DependentDto {
+  id: string;
+  name: string;
+  relationship: string | null;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface DependentInput {
+  name: string;
+  relationship?: string | null;
+}
+export interface PersonalDataHistory {
+  answers: PersonalDataAnswer[];
+  drafts: PersonalDataDraft[];
+  assessmentSessions: PersonalDataAssessmentSession[];
+  forumTopics: PersonalDataForumTopic[];
+  forumPosts: PersonalDataForumPost[];
+  forumRevisions: PersonalDataForumRevision[];
+  lessonProgress: PersonalDataLessonProgress[];
+  completionReversals: PersonalDataCompletionReversal[];
+  cohortMemberships: PersonalCohortMembershipDto[];
+  academicRecords: PersonalDataAcademicRecord[];
+  teachingCourseIds: string[];
+  authoredNotices: PersonalDataAuthoredNotice[];
+  authoredEvents: CalendarEvent[];
+  attendanceRecords: PersonalAttendanceDto[];
+  authoredMeetings: PersonalMeetingDto[];
+  authoredAttachments: LessonAttachmentDto[];
+  enrollmentChanges: PersonalEnrollmentChangeDto[];
+  dependents: DependentDto[];
+}
+export interface PersonalDataExport {
+  generatedAt: string;
+  profile: PersonalDataProfile;
+  enrollments: Enrollment[];
+  performance: Performance[];
+  attempts: Attempt[];
+  certificates: Certificate[];
+  notifications: AppNotification[];
+  history: PersonalDataHistory;
 }
 // Painel da equipe (GET /reports/overview), usado pela Web; o tipo acompanha o contrato da API.
 export interface ReportsOverview {

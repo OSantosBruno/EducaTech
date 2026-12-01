@@ -125,6 +125,11 @@ export async function checkAppearanceSearchNotifications({ request, client, admi
   });
   for (const s of [first, third])
     await request(`/courses/${courseA}/enrollments`, { method: "POST", token: s.accessToken, expected: 204 });
+  // A data histórica pertence à criação da fixture, não à edição de uma matrícula.
+  await client.query(
+    "INSERT INTO saai.enrollments(user_id,course_id,enrolled_at) VALUES($1,$2,now()-interval '20 days')",
+    [second.user.id, courseB],
+  );
   for (const s of [first, second, third])
     await request(`/courses/${courseB}/enrollments`, { method: "POST", token: s.accessToken, expected: 204 });
 
@@ -263,14 +268,16 @@ export async function checkAppearanceSearchNotifications({ request, client, admi
     (c) => c.courseTitle === "Disciplina Quimérica",
   );
 
-  // Sino do aluno: 6 não lidas, mais recentes primeiro, com rota e alvo de cada tipo.
+  // Sino do aluno: 6 não lidas, mais recentes primeiro, com rota e alvo de cada tipo. O lembrete de confirmação
+  // do cadastro (025) é o mais antigo e já está lido, porque registerConfirmed confirmou o e-mail.
   const inbox = (token) => request("/me/notifications", { token }).then((r) => r.data);
   let box = await inbox(first.accessToken);
   check(box.unread, 6);
   check(
     box.items.map((n) => n.kind),
-    ["certificate", "grade", "calendar", "notice", "forum_reply", "forum_reply"],
+    ["certificate", "grade", "calendar", "notice", "forum_reply", "forum_reply", "account"],
   );
+  check([box.items[6].link, box.items[6].read], ["#perfil", true]);
   check(
     [box.items[0].link, box.items[0].targetId, box.items[0].read],
     [`#certificado/${certificate.id}`, certificate.id, false],
@@ -325,10 +332,6 @@ export async function checkAppearanceSearchNotifications({ request, client, admi
     body: { grade: 4, attendance: 60, reason: "Lançamento do painel" },
     expected: 204,
   });
-  await client.query(
-    "UPDATE saai.enrollments SET enrolled_at=now()-interval '20 days' WHERE user_id=$1 AND course_id=$2",
-    [second.user.id, courseB],
-  );
   const overview = (await request("/reports/overview", { token: linked.accessToken })).data;
   check(
     [overview.students, overview.enrollments, overview.averageProgress, overview.averageScore, overview.risk],

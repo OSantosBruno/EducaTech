@@ -7,6 +7,13 @@ import { checkQuestionBankAndEmail } from "./question-email-checks.mjs";
 import { checkSecurityHardening } from "./security-checks.mjs";
 import { checkForumAndRisk } from "./forum-risk-checks.mjs";
 import { checkAppearanceSearchNotifications } from "./appearance-search-notifications-checks.mjs";
+import { checkPersonalDataExport } from "./personal-data-checks.mjs";
+import { checkCohorts } from "./cohort-checks.mjs";
+import { checkDiary } from "./diary-checks.mjs";
+import { checkAttachments } from "./attachment-checks.mjs";
+import { checkContinuity } from "./continuity-checks.mjs";
+import { checkRichText } from "./rich-text-checks.mjs";
+import { checkOptionalEmail } from "./optional-email-checks.mjs";
 import { waitForToken } from "../../scripts/mail.mjs";
 const environment = await startEnvironment();
 const { base, client, adminEmail, adminPassword, mailDir } = environment;
@@ -27,32 +34,40 @@ async function request(
   });
   const content = await response.text();
   const data = content ? JSON.parse(content) : null;
-  assert.equal(
-    response.status,
-    expected,
-    `${method} ${path}: ${JSON.stringify(data)}\n${environment.logs()}`,
+  // `expected` aceita uma lista quando mais de um status é válido (ex.: cadastro 200 ou 202).
+  assert.ok(
+    [expected].flat().includes(response.status),
+    `${method} ${path}: esperado ${expected}, recebido ${response.status}: ${JSON.stringify(data)}\n${environment.logs()}`,
   );
   checks++;
   return { data, response };
 }
-// Cadastro completo: 202 sem sessão, link de confirmação lido do e-mail de teste e login.
+// Cadastro completo com e-mail confirmado: aluno novo entra direto (200, ainda sem confirmação) e conta
+// institucional fica pendente (202); nos dois casos o link é lido do e-mail de teste e o login devolve a
+// sessão da conta já confirmada.
 async function registerConfirmed(body) {
-  const pending = (
-    await request("/auth/register", { method: "POST", body, expected: 202 })
-  ).data;
-  assert.equal(pending.pending, true);
+  const registered = await request("/auth/register", {
+    method: "POST",
+    body,
+    expected: [200, 202],
+  });
+  if (registered.response.status === 202)
+    assert.equal(registered.data.pending, true);
+  else assert.equal(registered.data.user.emailConfirmed, false);
   const token = await waitForToken(mailDir, body.email, "confirmar");
   await request("/auth/confirm-email", {
     method: "POST",
     body: { token },
     expected: 204,
   });
-  return (
+  const session = (
     await request("/auth/login", {
       method: "POST",
       body: { email: body.email, password: body.password },
     })
   ).data;
+  assert.equal(session.user.emailConfirmed, true);
+  return session;
 }
 const course = "10000000-0000-0000-0000-000000000001";
 const lesson = "30000000-0000-0000-0000-000000000001";
@@ -442,27 +457,86 @@ try {
     teacher,
     registerConfirmed,
   });
+  await environment.restartApi();
+  checks += await checkPersonalDataExport({
+    request,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkCohorts({
+    request,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkDiary({
+    request,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkAttachments({
+    request,
+    base,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkContinuity({
+    request,
+    base,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkRichText({
+    request,
+    client,
+    admin,
+    registerConfirmed,
+  });
+  await environment.restartApi();
+  checks += await checkOptionalEmail({
+    request,
+    client,
+    admin,
+    registerConfirmed,
+    mailDir,
+  });
   if (process.argv.includes("--web")) {
-    // Cenários independentes conservam os limites reais de produção. O banco permanece intacto.
-    await environment.restartApi();
-    await command(
-      process.execPath,
-      [
-        "tooling/node_modules/@playwright/test/cli.js",
-        "test",
-        "--config",
-        "tooling/config/playwright.config.mjs",
-      ],
-      {
-        env: {
-          ...process.env,
-          TEST_BASE_URL: base,
-          TEST_ADMIN_EMAIL: adminEmail,
-          TEST_ADMIN_PASSWORD: adminPassword,
-          TEST_MAIL_DIR: mailDir,
+    // A gestão estendida e as demais jornadas têm janelas independentes.
+    // Preserva os limites reais de produção e todos os cenários, sem alterar o banco.
+    for (const selection of [
+      ["--grep-invert", "admin mantém gestão"],
+      ["--grep", "admin mantém gestão"],
+    ]) {
+      await environment.restartApi();
+      await command(
+        process.execPath,
+        [
+          "tooling/node_modules/@playwright/test/cli.js",
+          "test",
+          "--config",
+          "tooling/config/playwright.config.mjs",
+          ...selection,
+        ],
+        {
+          env: {
+            ...process.env,
+            TEST_BASE_URL: base,
+            TEST_ADMIN_EMAIL: adminEmail,
+            TEST_ADMIN_PASSWORD: adminPassword,
+            TEST_MAIL_DIR: mailDir,
+          },
         },
-      },
-    );
+      );
+    }
   }
   console.log(
     `VALIDAÇÃO: ${checks} verificações de API, SQL, segurança e concorrência aprovadas.`,

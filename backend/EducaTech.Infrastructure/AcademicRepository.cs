@@ -27,7 +27,7 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
     private const string FactorSource = """
         FROM saai.enrollments e
         JOIN saai.users u ON u.id=e.user_id AND u.active AND u.role='Student'
-        JOIN saai.v_enrollment_progress ep ON ep.id=e.id
+        JOIN saai.v_enrollment_progress ep ON ep.id=e.id AND e.cancelled_at IS NULL
         LEFT JOIN LATERAL(SELECT max(p.completed_at) AS last_lesson FROM saai.lesson_progress p JOIN saai.lessons l ON l.id=p.lesson_id
             JOIN saai.modules m ON m.id=l.module_id WHERE p.user_id=e.user_id AND m.course_id=e.course_id) lp ON true
         LEFT JOIN LATERAL(SELECT max(t.submitted_at) AS last_attempt,max(t.score) AS best FROM saai.attempts t
@@ -75,7 +75,8 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
             ), done AS (
                 SELECT p.completed_at FROM saai.lesson_progress p JOIN saai.lessons l ON l.id=p.lesson_id
                 JOIN saai.modules m ON m.id=l.module_id
-                WHERE saai.fn_can_manage_course($1,m.course_id) AND p.completed_at>=(SELECT min(w) FROM weeks)
+                WHERE saai.fn_can_manage_course($1,m.course_id) AND saai.fn_active_enrollment(p.user_id,m.course_id)
+                    AND p.completed_at>=(SELECT min(w) FROM weeks)
             )
             SELECT w::date,(SELECT count(*) FROM done WHERE completed_at>=w AND completed_at<w+interval '1 week')::integer
             FROM weeks ORDER BY w
@@ -129,7 +130,7 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
         await using var cmd = Database.Command(c, """
             SELECT jsonb_build_object('courseId',ep.course_id,'courseTitle',ep.course_title,'progress',ep.progress,
                 'grade',coalesce(adj.score,grades.score)/10,'attendance',adj.attendance,'completedLessons',ep.completed_lessons,
-                'totalLessons',ep.total_lessons,'learningCycle',ep.learning_cycle)
+                'totalLessons',ep.total_lessons,'learningCycle',ep.learning_cycle,'cancelledAt',ep.cancelled_at)
             FROM saai.v_enrollment_progress ep
             LEFT JOIN LATERAL(SELECT score,attendance FROM saai.academic_adjustments WHERE user_id=ep.user_id AND course_id=ep.course_id ORDER BY created_at DESC,id LIMIT 1) adj ON true
             LEFT JOIN LATERAL(SELECT max(t.score) AS score FROM saai.attempts t JOIN saai.assessments a ON a.id=t.assessment_id WHERE t.user_id=ep.user_id AND a.course_id=ep.course_id) grades ON true
@@ -177,12 +178,14 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
     }, ct);
     public Task UpdateLesson(Guid actor, Guid lesson, LessonInput input, CancellationToken ct) => db.Write(actor, async c =>
     {
-        Guard.Text(input.Title, 160, "Atividade"); Guard.Text(input.Content, 40000, "Conteúdo");
+        Guard.Text(input.Title, 160, "Atividade");
+        var content = ContentText.Normalize(input.Content, input.ContentFormat, 40000, "Conteúdo");
         if (input.Position is < 1 or > 10000) throw new BusinessException("Posição inválida.");
         await using var find = Database.Command(c, "SELECT m.course_id FROM saai.lessons l JOIN saai.modules m ON m.id=l.module_id WHERE l.id=$1 AND NOT l.archived", lesson);
         var course = (Guid)(await find.ExecuteScalarAsync(ct) ?? throw new BusinessException("Atividade não encontrada.", 404));
         await LearningRepository.DemandManage(c, actor, course, ct);
-        await using var update = Database.Command(c, "UPDATE saai.lessons SET title=$2,content=$3,position=$4 WHERE id=$1", lesson, input.Title.Trim(), input.Content.Trim(), input.Position);
+        await using var update = Database.Command(c, "UPDATE saai.lessons SET title=$2,content=$3,position=$4,content_format=$5 WHERE id=$1",
+            lesson, input.Title.Trim(), content, input.Position, input.ContentFormat);
         return await update.ExecuteNonQueryAsync(ct);
     }, ct);
     public Task ArchiveLesson(Guid actor, Guid lesson, CancellationToken ct) => db.Write(actor, async c =>
@@ -217,8 +220,25 @@ public sealed class AcademicRepository(Database db) : IAcademicRepository
         await using var drafts = Database.Command(c, "SELECT jsonb_build_object('questionId',question_id,'optionId',option_id) FROM saai.assessment_drafts WHERE session_id=$1", id);
         return new QuizSessionDto(id, assessment, deadline, DateTimeOffset.UtcNow, await Rows<AnswerInput>(drafts, ct));
     }, ct);
+    public Task<PersonalAssessmentSessionDto?> AssessmentSession(Guid user, Guid session, CancellationToken ct) =>
+        db.Read<PersonalAssessmentSessionDto?>(async c =>
+        {
+            await using var cmd = Database.Command(c, """
+                SELECT s.id,s.assessment_id,s.started_at,s.deadline,s.closed_at,s.attempt_id
+                FROM saai.assessment_sessions s JOIN saai.users u ON u.id=s.user_id AND u.active
+                WHERE s.user_id=$1 AND s.id=$2
+                """, user, session);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return null;
+            return new PersonalAssessmentSessionDto(reader.GetGuid(0), reader.GetGuid(1),
+                reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3),
+                reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4),
+                reader.IsDBNull(5) ? null : reader.GetGuid(5));
+        }, ct);
     public Task SaveDraft(Guid user, Guid session, DraftInput input, CancellationToken ct) => db.Write(user, async c =>
     {
+        await using (var active = Database.Command(c, "SELECT id FROM saai.users WHERE id=$1 AND active AND role='Student' FOR UPDATE", user))
+            if (await active.ExecuteScalarAsync(ct) is null) throw new BusinessException("Aluno indisponível.", 409);
         Guid assessment;
         await using (var find = Database.Command(c, "SELECT assessment_id FROM saai.assessment_sessions WHERE id=$1 AND user_id=$2 AND closed_at IS NULL AND deadline>clock_timestamp() FOR UPDATE", session, user))
             assessment = (Guid)(await find.ExecuteScalarAsync(ct) ?? throw new BusinessException("Tempo encerrado ou sessão indisponível.", 409));

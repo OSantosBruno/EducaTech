@@ -36,14 +36,18 @@ public sealed class AuthController(AuthService service, AccountDeletionService d
         return new(session.AccessToken, client == "native" ? session.RefreshToken : null, session.ExpiresAt, session.User);
     }
 
-    // Toda conta nova precisa confirmar o e-mail: o cadastro nunca abre sessão.
+    // Aluno novo entra direto (200, sessão como no login); e-mail já cadastrado ou conta institucional pendente
+    // recebem a mesma resposta 202, sem sessão.
     [HttpPost("register"), AllowAnonymous, EnableRateLimiting("auth")]
+    [ProducesResponseType<SessionDto>(200)]
     [ProducesResponseType<PendingRegistrationDto>(202)]
     public async Task<IActionResult> Register(RegisterRequest input, CancellationToken ct)
     {
-        Client();
-        await service.Register(input, ct);
-        return StatusCode(202, new PendingRegistrationDto(true, AuthService.RegisteredMessage));
+        var client = Client();
+        var session = await service.Register(input, ct);
+        return session is null
+            ? StatusCode(202, new PendingRegistrationDto(true, AuthService.RegisteredMessage))
+            : Ok(Result(session, client));
     }
     [HttpPost("confirm-email"), AllowAnonymous, EnableRateLimiting("auth")]
     public async Task<IActionResult> ConfirmEmail(ConfirmEmailRequest input, CancellationToken ct)

@@ -8,6 +8,9 @@ Um usuário pode possuir perfil pessoal, matrículas e tentativas de avaliação
 erDiagram
     USUARIO ||--o{ MATRICULA : realiza
     CURSO ||--o{ MATRICULA : recebe
+    MATRICULA ||--o{ ALTERACAO_MATRICULA : preserva
+    USUARIO ||--o{ ALTERACAO_MATRICULA : realiza
+    USUARIO ||--o{ DEPENDENTE : cadastra
     CURSO ||--o{ MODULO : organiza
     MODULO ||--o{ AULA : contem
     USUARIO ||--o{ CONCLUSAO : registra
@@ -17,7 +20,7 @@ erDiagram
     QUESTAO ||--|{ ALTERNATIVA : oferece
     USUARIO ||--o{ TENTATIVA : submete
     AVALIACAO ||--o{ TENTATIVA : recebe
-    TENTATIVA ||--|{ RESPOSTA : registra
+    TENTATIVA ||--o{ RESPOSTA : registra
     QUESTAO ||--o{ RESPOSTA : identifica
     ALTERNATIVA ||--o{ RESPOSTA : selecionada
     USUARIO ||--o{ SESSAO : autentica
@@ -44,6 +47,31 @@ erDiagram
     USUARIO ||--o{ TOKEN_EMAIL : recebe
     USUARIO ||--o{ FILA_EMAIL : destinatario
     USUARIO ||--o{ NOTIFICACAO : recebe
+    USUARIO ||--o{ TOPICO_FORUM : cria
+    CURSO ||--o{ TOPICO_FORUM : organiza
+    TOPICO_FORUM ||--|{ MENSAGEM_FORUM : contem
+    USUARIO ||--o{ MENSAGEM_FORUM : escreve
+    MENSAGEM_FORUM ||--o{ REVISAO_FORUM : preserva
+    CURSO ||--o{ TURMA : oferece
+    TURMA ||--o{ VINCULO_TURMA : recebe
+    USUARIO ||--o{ VINCULO_TURMA : participa
+    TURMA ||--o{ ENCONTRO : organiza
+    USUARIO ||--o{ ENCONTRO : registra
+    ENCONTRO ||--o{ REGISTRO_PRESENCA : recebe
+    USUARIO ||--o{ REGISTRO_PRESENCA : frequenta
+    USUARIO ||--o{ REGISTRO_PRESENCA : lanca
+    AULA ||--o{ ANEXO_ATIVIDADE : oferece
+    USUARIO ||--o{ ANEXO_ATIVIDADE : publica
+    ANEXO_ATIVIDADE ||--|| ARQUIVO_ANEXO : armazena
+    AULA {
+        string content_format
+    }
+    MENSAGEM_FORUM {
+        string content_format
+    }
+    REVISAO_FORUM {
+        string content_format
+    }
     DOMINIO_EMAIL {
         string dominio
         string perfil_inicial
@@ -54,6 +82,8 @@ O MER descreve as cardinalidades válidas do negócio. A criação transacional 
 
 Desde a versão 009, a avaliação é um **banco de questões**: cada sessão de prova sorteia um subconjunto (ou todas) e guarda o resultado em QUESTAO_SORTEADA. Editar uma questão cria uma nova versão ligada à anterior, que é arquivada; respostas antigas continuam apontando para a versão respondida. TOKEN_EMAIL (confirmação e recuperação de senha) e FILA_EMAIL (outbox) são entidades técnicas da conta.
 
+Desde a versão 022, aulas e mensagens registram o formato explícito `plain` ou `markdown`; revisões preservam o formato anterior junto do texto. O HTML sanitizado é derivado na leitura autorizada, não armazenado como segunda fonte. A migração não converte nem reescreve os conteúdos existentes.
+
 Desde a versão 014, cada curso tem cor e ícone de capa (listas fixas) e cada usuário recebe NOTIFICACAO interna quando sai um aviso, um evento do calendário, uma resposta em tópico do fórum de que participa, uma nota ou frequência lançada para ele ou o seu certificado. As notificações são geradas por triggers; a aplicação só as lê e marca como lidas.
 
 ## Modelo lógico e dicionário
@@ -62,14 +92,14 @@ Schema `saai`. `PK` = chave primária; `FK` = estrangeira; `UQ` = candidata úni
 
 | Relação              | Atributos principais e chaves                                                                                                                                          |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| users                | **id PK**, name varchar(120), **email UQ** varchar(254), password_hash text, role varchar(16), active bool, pending_approval bool, email_confirmed_at, token_version int, created_at, updated_at; CHECK: conta pendente nunca ativa |
+| users                | **id PK**, name varchar(120), **email UQ** varchar(254), password_hash text, role varchar(16), active bool, pending_approval bool, email_confirmed_at, token_version int, anonymized_at timestamptz, created_at, updated_at; CHECKs: conta pendente ou anonimizada nunca ativa |
 | courses              | **id PK**, title varchar(160), description varchar(4000), published bool, color varchar(16) (violet, indigo, blue, teal, green, amber, rose ou slate; padrão violet), icon varchar(16) (book-open, code-xml, database, palette, cpu, cloud, network ou brain; padrão book-open), created_at, updated_at |
 | modules              | **id PK**, **course_id FK courses**, title varchar(160), position int; **UQ(course_id,position)**                                                                      |
-| lessons              | **id PK**, **module_id FK modules**, title varchar(160), content text, position int; **UQ(module_id,position)**, created_at, updated_at                                |
-| enrollments          | **id PK**, **user_id FK users**, **course_id FK courses**, enrolled_at; **UQ(user_id,course_id)**                                                                      |
+| lessons              | **id PK**, **module_id FK modules**, title varchar(160), content text, content_format varchar(16) ('plain' ou 'markdown', padrão 'plain'), position int; **UQ(module_id,position)**, created_at, updated_at |
+| enrollments          | **id PK**, **user_id FK users**, **course_id FK courses**, enrolled_at, learning_cycle, cancelled_at opcional; **UQ(user_id,course_id)**; cancelamento e rematrícula preservam a mesma linha |
 | lesson_progress      | **PK(user_id,lesson_id,learning_cycle)**, FKs users/lessons, completed_at                                                                                              |
 | sync_operations      | **PK(user_id,operation_id)**, **lesson_id FK lessons**, learning_cycle, kind ('complete' ou 'undo'), processed_at                                                     |
-| assessments          | **id PK**, **course_id FK courses**, title varchar(160), draw_count int (1–50, vazio = todas), shuffle_options bool, created_at, updated_at                             |
+| assessments          | **id PK**, **course_id FK courses**, title varchar(160), draw_count int (1–50, vazio = todas), shuffle_options bool, max_attempts int (1–20, padrão 3), created_at, updated_at |
 | questions            | **id PK**, **assessment_id FK assessments**, prompt varchar(4000), explanation varchar(2000), position int, version int, **previous_version_id FK questions** (UQ), archived bool, created_at; **UQ parcial(assessment_id,position) das não arquivadas** |
 | question_options     | **id PK**, **question_id FK questions**, text varchar(2000), is_correct bool, position smallint; **UQ(question_id,id)**; imutável                                      |
 | attempts             | **id PK**, **user_id FK users**, **assessment_id FK assessments**, operation_id, request_hash char(64), score numeric(5,2), submitted_at; **UQ(user_id,operation_id)** |
@@ -92,9 +122,17 @@ Schema `saai`. `PK` = chave primária; `FK` = estrangeira; `UQ` = candidata úni
 | email_outbox         | **id PK**, **user_id FK users**, template ('confirm_email', 'password_reset' ou 'account_exists'), created_at, attempts, next_attempt_at, sent_at, failed_at, last_error |
 | login_failures       | email_hash char(64) (SHA-256 do e-mail normalizado, existindo conta ou não), failed_at; índice (email_hash, failed_at); falhas com mais de 1 dia são descartadas ao registrar novas |
 | forum_topics         | **id PK**, **course_id FK courses**, **author_id FK users**, title varchar(160), created_at, last_post_at, hidden_at, hidden_by FK users, hidden_reason varchar(300); índice (course_id, last_post_at); sem DELETE |
-| forum_posts          | **id PK**, **topic_id FK forum_topics**, **author_id FK users**, body varchar(4000), created_at, edited_at, hidden_at, hidden_by FK users, hidden_reason; sem DELETE |
-| forum_post_revisions | **id PK** identity, **post_id FK forum_posts**, body, replaced_at; imutável (texto anterior de cada edição) |
-| notifications        | **id PK**, **user_id FK users**, kind ('notice', 'forum_reply', 'grade', 'certificate' ou 'calendar'), title varchar(160), body varchar(300), link varchar(200) (rota da Web), target_id uuid (tópico, certificado ou disciplina; null para aviso e evento), created_at, read_at; índices (user_id, created_at DESC) e parcial das não lidas por user_id; sem DELETE |
+| forum_posts          | **id PK**, **topic_id FK forum_topics**, **author_id FK users**, body varchar(4000), content_format varchar(16) ('plain' ou 'markdown', padrão 'plain'), created_at, edited_at, hidden_at, hidden_by FK users, hidden_reason; sem DELETE |
+| forum_post_revisions | **id PK** identity, **post_id FK forum_posts**, body, content_format varchar(16), replaced_at; texto e formato anteriores imutáveis, inclusive ao mudar somente o formato |
+| notifications        | **id PK**, **user_id FK users**, kind ('notice', 'forum_reply', 'grade', 'certificate', 'calendar' ou, desde a 025, 'account'), title varchar(160), body varchar(300), link varchar(200) (rota da Web), target_id uuid (tópico, certificado ou disciplina; null para aviso, evento e lembrete de conta), created_at, read_at; índices (user_id, created_at DESC) e parcial das não lidas por user_id; sem DELETE |
+| cohorts              | **id PK**, **course_id FK courses** imutável, title varchar(160), description varchar(2000), archived, created_at, updated_at; UQ parcial (course_id, lower(trim(title))) das não arquivadas |
+| cohort_members       | **id PK**, **cohort_id FK cohorts**, **user_id FK users**, joined_at, left_at opcional; UQ parcial (cohort_id,user_id) onde left_at é null; cada readmissão cria novo episódio |
+| class_meetings       | **id PK**, **cohort_id FK cohorts** imutável, starts_at, title varchar(160), content varchar(4000), archived, **created_by FK users**, created_at, updated_at; sem DELETE; data não muda após chamada |
+| class_attendance_records | **id PK**, **meeting_id FK class_meetings**, **user_id FK users**, present boolean, reason varchar(500), **created_by FK users**, created_at; imutável; cada correção acrescenta um registro, sem sobrescrever o anterior |
+| lesson_attachments | **id PK**, **lesson_id FK lessons**, file_name varchar(180), byte_length int (1–10485760), **created_by FK users**, created_at, archived; identidade e autoria imutáveis; arquivo sem DELETE |
+| lesson_attachment_files | **attachment_id PK/FK lesson_attachments**, content bytea (PDF de até 10 MiB); conteúdo imutável, sem leitura irrestrita pela conta da API |
+| enrollment_changes | **id PK**, **enrollment_id FK enrollments**, kind ('cancelled' ou 'reactivated'), occurred_at, **actor_id FK users**; eventos imutáveis, apenas transições reais |
+| dependents | **id PK**, **owner_id FK users**, name varchar(120), relationship varchar(80) opcional, archived, created_at, updated_at, removed_at opcional; nome pode ser null somente após remoção dos dados pessoais |
 
 Extensões das relações iniciais: `users.registration_number` gerado/UQ; `courses.sequential/workload_hours`; `modules.available_from`; `lessons.archived`; `enrollments.learning_cycle`; `sync_operations.learning_cycle`; `assessments.time_limit_minutes/prerequisite_lesson_id FK lessons`; `questions.image_path/image_alt`; na versão 008, `users.pending_approval` e `sync_operations.kind`; na versão 009, as colunas de banco de questões, sorteio e confirmação de e-mail acima.
 
@@ -114,7 +152,7 @@ Extensões das relações iniciais: `users.registration_number` gerado/UQ; `cour
 
 ## Modelo físico e instalação
 
-O DDL físico integral, com tipos, CHECKs, FKs, índices, views e triggers, é `database/001_schema.sql`. Os demais arquivos completam a instalação:
+O modelo físico completo é o conjunto ordenado das migrações `database/001_schema.sql` a `database/025_optional_email_confirmation.sql`, incluindo tipos, CHECKs, FKs, índices, views, procedures, funções, triggers e permissões. A instalação é composta pelos seguintes arquivos:
 
 1. `001_schema.sql`: estrutura e integridade.
 2. `002_procedures.sql`: regras críticas e relatórios.
@@ -130,6 +168,17 @@ O DDL físico integral, com tipos, CHECKs, FKs, índices, views e triggers, é `
 12. `012_account_anonymization.sql`: `users.anonymized_at` (conta anonimizada nunca ativa) e `sp_anonymize_user` (SECURITY DEFINER): apaga `user_profiles` e as falhas de login do e-mail, substitui nome e e-mail, troca a senha por uma aleatória, revoga sessões, links e e-mails pendentes; tentativas, notas e certificados não são tocados. `sp_set_user_access` passa a recusar contas anonimizadas.
 13. `013_course_forum.sql`: fórum por disciplina (`forum_topics`, `forum_posts`, `forum_post_revisions`), `fn_forum_member` e procedures `sp_forum_create_topic`, `sp_forum_reply`, `sp_forum_edit_post`, `sp_forum_hide_post`, `sp_forum_hide_topic` (SECURITY DEFINER); a aplicação só lê as tabelas. Os indicadores de risco não precisam de tabela: são calculados na consulta.
 14. `014_course_appearance_and_notifications.sql`: `courses.color`/`courses.icon` (NOT NULL, CHECK nas listas fixas). **Altera dados existentes (aprovado pelo grupo):** as disciplinas já cadastradas recebem cores distintas pela ordem do título (ciclo das 8 cores) e um ícone pela palavra-chave do título (Computação → cpu; Design → palette; Dados/Banco → database; Sistemas/Programação → code-xml; Redes/T.I/Tecnologia da Informação → network; Nuvem → cloud; Inteligência → brain; demais → book-open); essa atualização passa pelos triggers de `updated_at` e de auditoria. Cria `fn_search_key` (minúsculas e sem acentos, usada pela busca global, sem extensão nova), a tabela `notifications` e os triggers de notificação (`SECURITY DEFINER`, `search_path` fixo); `educatech_app` recebe só SELECT e `UPDATE (read_at)` em `notifications`.
+15. `015_personal_data_export.sql`: cria `fn_personal_forum_revisions(user)` (`SECURITY DEFINER`, `search_path` fixo), que retorna somente revisões de mensagens do titular. A conta da API recebe apenas EXECUTE, sem SELECT irrestrito em `forum_post_revisions`. Não altera registros nem a política de retenção; o MER e as tabelas físicas permanecem os mesmos, com os relacionamentos de fórum representados acima.
+16. `016_hide_removed_user_forum.sql`: o trigger `tr_users_hide_removed_forum` chama `hide_removed_user_forum` após a primeira definição de `users.anonymized_at`. Oculta tópicos e mensagens do titular na mesma transação da exclusão, preservando corpos, revisões e motivos de moderação já registrados. A função tem `SECURITY DEFINER` e `search_path` fixo; não há limpeza retroativa de contas já excluídas nem mudança nas tabelas do MER/modelo lógico.
+17. `017_cohorts.sql`: cria turmas por disciplina e episódios de participação. Exige aluno ativo já matriculado, sem matricular automaticamente. As procedures `sp_cohort_create`, `sp_cohort_update`, `sp_cohort_archive`, `sp_cohort_add_member` e `sp_cohort_remove_member` revalidam o escopo da equipe no banco. Locks da turma serializam edição, arquivo e participantes; triggers preservam identidade/histórico e impedem DELETE físico. A conta de runtime recebe SELECT e EXECUTE das rotinas, não DML direto. Nenhum registro anterior é convertido ou movido.
+18. `018_class_diary.sql`: cria encontros por turma e registros imutáveis de presença/ausência. Rotinas revalidam o escopo docente, turma/aula ativas, vínculo do aluno e horário realizado. Correções acrescentam registros justificados; a situação atual é o último lançamento por aluno/encontro. Sem conversão de dados e sem alterar a nota ou frequência manual preexistente.
+19. `019_lesson_attachments.sql`: materiais PDF por atividade, com metadados e bytes separados. Inclusão atômica, arquivamento sem apagar o arquivo, autorização por disciplina e disponibilidade da atividade; leitura dos bytes por função autorizada. Auditoria não copia nome ou conteúdo do arquivo. Não move dados existentes.
+20. `020_enrollment_cancellation.sql`: cancelamento lógico, histórico imutável de transições e reativação da mesma matrícula. Retira acesso operacional e encerra os episódios de turma, inclusive arquivada, sem alterar notas, progresso, tentativas ou certificados. Não converte matrículas anteriores nem reinicia o ciclo.
+21. `021_dependents.sql`: cadastro privado de dependentes sem conta ou vínculo acadêmico. Arquivamento preserva o cadastro; a exclusão futura da conta titular remove efetivamente nome e vínculo, inclusive de dependentes arquivados, na mesma transação. Auditoria exclui esses dados pessoais; não há limpeza retroativa de contas já excluídas.
+22. `022_rich_text.sql`: formato opt-in de atividades/mensagens e formato anterior das revisões. Padrão `plain` sem UPDATE de textos ou seeds. Publicação/edição do fórum valida o formato no banco; mudar corpo ou formato cria uma única revisão anterior. A leitura própria de revisões mantém o escopo e os privilégios restritos.
+23. `023_question_bank_content.sql`: banco de questões objetivas dos cadernos CQA/UNIP e Enade, com 174 questões distribuídas sem repetição em três novas avaliações "Banco de questões — Parte 1/2/3" por disciplina (ADS 32, Ciência da Computação 38, Design Gráfico 28, Infraestrutura e Segurança da Informação 38, Engenharia da Computação 38). Cada questão tem gabarito único, correção comentada com a fonte e, quando essencial, figura recortada do caderno em `frontend/assets/question-*.png` com descrição acessível. A disciplina `10000000-…-04` passa de "Tecnologia da Informação" para "Infraestrutura e Segurança da Informação" (mesmo id; certificados emitidos guardam o título da emissão). Só INSERTs e esse UPDATE: questões, alternativas, avaliações, tentativas e notas existentes não mudam. Como o certificado exige nota mínima em todas as avaliações da disciplina (ou lançamento acadêmico), alunos em andamento nas disciplinas da carga inicial passam a precisar das novas avaliações; certificados já emitidos não são afetados. O comentário de cabeçalho do arquivo cita 175 questões (contagem anterior à exclusão da FG24‑Q012); o conteúdo aplicado tem 174.
+24. `024_assessment_titles.sql`: renomeia as avaliações da 023 de "Banco de questões — Parte N" para "Avaliação N - AN" (decisão do responsável). Só altera o título das 15 avaliações dessa carga que ainda tenham o nome original; títulos editados pela equipe, questões, tentativas e notas não mudam, e a auditoria registra cada alteração.
+25. `025_optional_email_confirmation.sql`: alunos entram sem confirmar o e-mail; a confirmação passa a ser exigida para emitir certificado (`try_issue_certificate` recriada com a mesma assinatura, acrescentando `email_confirmed_at IS NOT NULL`). `notifications.kind` aceita `'account'`; `tr_users_email_reminder` cria o lembrete "Confirme seu e-mail" (`#perfil`) para aluno novo não confirmado, e o backfill aprovado cria o mesmo lembrete para alunos existentes nunca confirmados. `tr_users_email_confirmed`, ao preencher `email_confirmed_at` (link ou redefinição de senha), marca o lembrete como lido e emite os certificados já conquistados nas matrículas ativas. Não altera contas, notas, tentativas nem certificados existentes.
 
 Com PostgreSQL 16+ e um banco vazio já criado:
 
@@ -137,15 +186,17 @@ Com PostgreSQL 16+ e um banco vazio já criado:
 psql -h localhost -U postgres -d educatech -f database/install.sql
 ```
 
-`install.sql` é um script do cliente **psql**, com `\ir` para todos os arquivos, de 001 a 014. Para executar por driver SQL ou ferramenta gráfica em banco vazio, aplique os arquivos em ordem. Cada arquivo possui transação. A versão 005 substitui a chave de conclusões e a procedure correspondente, preservando os registros. As versões 008 e 009 só acrescentam colunas, tabelas e rotinas: contas existentes mantêm perfil e situação e ficam com o e-mail confirmado; sessões de prova abertas antes da 009 passam a usar todas as questões existentes até serem encerradas. A versão 014 só altera, nos registros existentes, a cor e o ícone das disciplinas. Não reaplique manualmente em banco existente: `.NET --migrate` consulta `schema_versions` e aplica somente as versões pendentes sob advisory lock.
+`install.sql` é um script do cliente **psql**, com `\ir` para todos os arquivos, de 001 a 025. Para executar por driver SQL ou ferramenta gráfica em banco vazio, aplique os arquivos em ordem. Cada arquivo possui transação. As migrações 015–022 acrescentam rotinas, colunas e tabelas, sem reescrever textos existentes. A 016 afeta somente exclusões futuras; a 017 não associa matrículas anteriores automaticamente; a 018 mantém a chamada separada da frequência manual; a 019 acrescenta materiais sem converter atividades existentes; a 020 não cancela matrículas existentes; a 021 não cria dependentes nem altera contas anteriormente excluídas; a 022 mantém os conteúdos anteriores em texto puro; a 023 só acrescenta avaliações/questões e renomeia a disciplina de TI; a 024 só renomeia as avaliações da 023; a 025 só acrescenta lembretes e regras de confirmação. Não reaplique manualmente em banco existente: `.NET --migrate` consulta `schema_versions` e aplica somente as versões pendentes sob advisory lock.
 
 Depois da instalação, configure LOGIN e senha do papel `educatech_app` por provisionamento seguro. O Compose faz isso na inicialização do PostgreSQL. Um banco local pode usar o comando interativo `\password educatech_app` no psql, seguido de `ALTER ROLE educatech_app LOGIN`. Não utilize a conexão de proprietário na API permanente.
+
+Os PDFs ficam no PostgreSQL, não em `wwwroot` nem em serviço externo. O backup/volume existente inclui os arquivos; o tamanho do banco e dos backups cresce com os materiais (limite de 10 MiB por arquivo). Bytes não são duplicados na auditoria. O arquivamento mantém o armazenamento para preservar o histórico.
 
 ## Procedures e consulta de alto volume
 
 | Objeto                                                                              | Regra / otimização                                                                                              |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| sp_enroll(user,course)                                                              | Exige aluno ativo e curso publicado; matrícula única; reenvio não duplica                                       |
+| sp_enroll(user,course)                                                              | Exige aluno ativo e curso publicado; matrícula única; rematrícula preserva linha/ciclo/progresso/limite e não readmite em turma |
 | sp_complete_lesson(user,lesson,operation,cycle=1)                                   | Confere vínculo, sequência, liberação e ciclo; operação já processada devolve sucesso sem repetir o efeito, mesmo que a conclusão tenha sido desfeita depois |
 | fn_undo_blocker(user,lesson)                                                        | Regra única do desfazer: nada concluído, certificado emitido no ciclo ou, em disciplina sequencial, atividade posterior já concluída |
 | sp_undo_lesson_completion(user,lesson,operation,cycle)                              | Desfaz a conclusão do ciclo atual com idempotência por operação; registra o histórico em `lesson_completion_reversals`; `SECURITY DEFINER` |
@@ -158,11 +209,28 @@ Depois da instalação, configure LOGIN e senha do papel `educatech_app` por pro
 | sp_submit_timed_assessment(user,assessment,operation,answers,session,INOUT attempt) | Corrige só as questões sorteadas na sessão (em branco valem zero); depois do prazo usa somente rascunhos salvos; preserva idempotência |
 | sp_save_question(assessment,replaces,prompt,explanation,options,INOUT question)     | Cria questão ou nova versão: arquiva a anterior, mantém a posição e a imagem, grava alternativas na ordem |
 | sp_archive_question(question)                                                       | Arquiva sem apagar; recusa se o banco ficar menor que `draw_count`                                              |
-| sp_configure_assessment(assessment,title,time,draw,shuffle)                         | Atualiza título, duração e sorteio; recusa sorteio maior que o banco de questões ativas                         |
+| sp_configure_assessment(assessment,title,time,draw,shuffle,maxAttempts)              | Atualiza título, duração, sorteio e limite de tentativas; recusa sorteio maior que o banco                       |
 | fn_attempt_review(user,attempt)                                                     | Correção comentada da tentativa: questões sorteadas, alternativa escolhida, correta e explicação               |
-| sp_restart_course(user,course)                                                      | Avança ciclo, encerra sessões abertas, preserva histórico                                                       |
+| sp_restart_course(user,course)                                                      | Exige matrícula ativa; avança ciclo e encerra sessões abertas, preservando histórico e limite de tentativas |
 | try_issue_certificate(user,course)                                                  | Emite snapshot imutável após conclusão e aprovação; acionada por triggers                                       |
 | fn_search_key(text)                                                                 | `lower()` + `translate()` das letras acentuadas (funciona também em banco com locale C); usada nos dois lados do `LIKE ... ESCAPE '\'` da busca, com `%`, `_` e `\` escapados pela aplicação |
+| fn_personal_forum_revisions(user)                                                   | Só revisões de mensagens do titular; usada na exportação sem expor textos ou identificadores de outros autores |
+| hide_removed_user_forum()                                                           | Trigger de exclusões futuras: oculta publicações do titular sem apagar corpos, revisões ou motivos de moderação anteriores |
+| sp_cohort_create/update/archive(actor,...)                                          | Equipe autorizada na disciplina; revalidação no banco e arquivo sem exclusão física |
+| sp_cohort_add_member/remove_member(actor,cohort,user)                                | Matrícula prévia obrigatória; inclusão atual idempotente, remoção encerra episódio e readmissão preserva o anterior |
+| sp_diary_create/update/archive(actor,...)                                           | Registro de aula no escopo da disciplina; locks turma→aula, arquivo sem exclusão e data imutável após chamada |
+| sp_diary_attendance(actor,meeting,records)                                          | Um lote JSON validado e atômico; registros justificados append-only; só participantes atuais ou correção de registro prévio |
+| protect_class_meeting / require_class_attendance                                   | Triggers revalidam estado de turma/aula e horário; identidade/histórico preservados e nenhuma presença antecipada |
+| sp_attachment_create / sp_attachment_archive(actor,...)                            | Publicação atômica e arquivo idempotente, com autorização e locks disciplina→atividade→anexo |
+| fn_attachment_content(actor,id)                                                    | Única leitura de bytea da conta de runtime; valida escopo, matrícula/disponibilidade e arquivo antes de devolver bytes |
+| protect_lesson_attachment / require_attachment_file / require_attachment_pair       | Identidade/tamanho imutáveis, bytes compatíveis e par metadados–arquivo obrigatório no fechamento da transação |
+| audit_attachment_change()                                                          | Projeta somente identificadores, tamanho, estado de arquivamento e datas; exclui nome e conteúdo do PDF |
+| sp_cancel_enrollment(actor,user,course)                                             | Próprio aluno ou coordenação/admin; cancelamento idempotente, encerra vínculos/sessões e preserva histórico |
+| fn_active_enrollment(user,course)                                                   | Consulta única da elegibilidade ativa do aluno; usada nas fronteiras de conteúdo e escrita |
+| record_enrollment_change()                                                         | Registra somente transições reais, com evento imutável; matrícula inicial é projetada de `enrolled_at` |
+| fn_personal_dependents(owner)                                                      | Leitura mínima apenas de cadastros do titular ativo, sem dados removidos |
+| sp_dependent_create/update/archive(owner,...)                                       | Normalização/validação e escopo proprietário no banco; arquivo idempotente e arquivado não editável |
+| audit_dependent / remove_owner_dependents                                           | Auditoria sem nome/vínculo e remoção desses campos na exclusão futura da conta titular, na mesma transação |
 
 Exemplo da interface usada pelo Npgsql (valores sempre parametrizados na aplicação):
 
@@ -184,6 +252,10 @@ Os UUIDs acima são marcadores e devem ser substituídos. Consultas por matrícu
 
 Os triggers complementam FKs; não substituem integridade referencial declarativa. O superusuário de manutenção é uma fronteira de confiança: ele pode administrar o banco. A conta da aplicação não é superusuária e não pode desativar triggers ou truncar tabelas.
 
+O cancelamento encerra `left_at` de episódios ainda abertos, inclusive em turmas arquivadas, como consequência da matrícula cancelada. Essa exceção terminal não libera a edição normal de uma turma arquivada nem altera identidade ou data de entrada. A rematrícula não recria vínculos de turma, não avança `learning_cycle` e não renova o limite de tentativas. `v_enrollment_progress` mantém matrículas canceladas para o histórico; consumidores operacionais filtram as ativas.
+
+Dependentes pertencem exclusivamente ao titular, inclusive quando outro usuário é administrador. Não são contas nem estudantes: não recebem matrícula, notas ou acesso ao histórico alheio. Nome e vínculo não entram na auditoria e são removidos na exclusão futura do titular; identificadores e datas técnicas permanecem.
+
 A versão 005 audita também vínculos de professores, atividades, lançamentos, avisos e eventos. Ajustes e certificados rejeitam alterações/exclusões; a conta de runtime só consulta certificados e a emissão é feita por função com `SECURITY DEFINER` e `search_path` fixo. Dados de contato/CPF não são copiados à auditoria. Arquivamento não apaga conclusões de atividades removidas da apresentação.
 
 A versão 008 acrescenta `protect_certified_progress`: nenhuma conclusão de um ciclo com certificado emitido pode ser removida, nem por SQL direto. `email_domains` e `lesson_completion_reversals` são auditadas; o histórico de conclusões desfeitas rejeita alterações/exclusões. A conta de runtime não tem DELETE em `lesson_progress`: o desfazer passa obrigatoriamente pela procedure.
@@ -199,5 +271,6 @@ A versão 014 acrescenta os triggers de notificação, todos `AFTER INSERT`, `SE
 | `tr_forum_posts_notify` (forum_posts)       | Só respostas (não a mensagem que abre o tópico): autor do tópico e quem já escreveu nele, sem repetir, menos quem respondeu; só quem ainda participa do fórum (`fn_forum_member`) | "Nova resposta em: {tópico}" / `#topico/{id}` |
 | `tr_adjustments_notify` (academic_adjustments) | O aluno do lançamento                                                                            | "Nota lançada em {disciplina}" / `#desempenho`        |
 | `tr_certificates_notify` (certificates)     | O aluno do certificado                                                                              | "Certificado emitido: {disciplina}" / `#certificado/{id}` |
+| `tr_users_email_reminder` (users, 025)      | O aluno recém-cadastrado ativo sem e-mail confirmado                                                | "Confirme seu e-mail" / `#perfil`; marcado como lido por `tr_users_email_confirmed` ao confirmar |
 
 `notifications` rejeita exclusão (`protect_history`); a conta da aplicação não insere nem altera outra coluna além de `read_at`, e só marca as notificações do próprio usuário.

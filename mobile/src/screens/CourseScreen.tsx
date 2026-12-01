@@ -1,9 +1,18 @@
-import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
-import { api } from "../api";
+import { api, getSession } from "../api";
 import { errorMessage, useSignedIn } from "../app-context";
-import { cached } from "../storage";
+import {
+  cached,
+  cachedCourse,
+  courseCacheRevision,
+  restartCourse,
+  cancelCourseEnrollment,
+  enrollCourse,
+  pending,
+  readCached,
+} from "../storage";
 import { pendingKind } from "../sync-core.mjs";
 import { Icon } from "../components/icon";
 import {
@@ -25,7 +34,7 @@ import {
 } from "../components/theme";
 import { fonts, radius, space, text } from "../components/tokens";
 import type { ScreenProps } from "../navigation";
-import type { AssessmentSummary, Lesson } from "../types";
+import type { AssessmentSummary, Enrollment, Lesson, LessonDetail, Operation } from "../types";
 
 type StepState = "done" | "current" | "available" | "locked";
 
@@ -204,49 +213,278 @@ export function CourseScreen({ navigation, route }: ScreenProps<"Course">) {
     uid,
     student,
     busy,
+    run,
     queue,
-    enrollments,
     setMessage,
     setOffline,
     refreshQueue,
+    refreshOverview,
+    synchronize,
   } = useSignedIn();
   const styles = useStyles();
   const local = useThemedStyles(trailStyles);
-  const [lessons, setLessons] = useState<Lesson[] | null>(null);
-  const [assessments, setAssessments] = useState<AssessmentSummary[]>([]);
+  const [data, setData] = useState<{
+    uid: string;
+    courseId: string;
+    revision: number;
+    lessons: Lesson[];
+    assessments: AssessmentSummary[];
+    enrollment: Enrollment | undefined;
+  } | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [mutation, setMutation] = useState<"restart" | "cancel" | "enroll" | null>(null);
+  const changing = mutation !== null;
+  const request = useRef(0);
+  const mutationLock = useRef(false);
+  const confirming = useRef(false);
+  const view = useRef({ uid, courseId, focused: false });
+  view.current.uid = uid;
+  view.current.courseId = courseId;
+  const isCurrent = useCallback(
+    () =>
+      view.current.focused &&
+      view.current.uid === uid &&
+      view.current.courseId === courseId &&
+      getSession()?.user.id === uid,
+    [uid, courseId],
+  );
+  const currentData =
+    data?.uid === uid &&
+    data.courseId === courseId &&
+    data.revision === courseCacheRevision(uid, courseId)
+      ? data
+      : null;
+  const lessons = currentData?.lessons ?? null;
+  const assessments = currentData?.assessments ?? [];
+  const enrollment = currentData?.enrollment;
 
-  // Recarrega ao voltar da atividade ou da avaliação; sem rede, usa o cache desta conta.
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      Promise.all([
-        cached(uid, `lessons-${courseId}`, () =>
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    const revision = courseCacheRevision(uid, courseId);
+    if (isCurrent()) {
+      setLoadError("");
+      setData(null);
+    }
+    try {
+      const es = await cached(uid, "enrollments", () =>
+        api<Enrollment[]>("/me/enrollments"),
+      );
+      if (!isCurrent() || request.current !== id) return false;
+      const activeEnrollment = es.data.find(
+        (item) => item.courseId === courseId && !item.cancelledAt,
+      );
+      if (student && !activeEnrollment) {
+        setData({ uid, courseId, revision, lessons: [], assessments: [], enrollment: undefined });
+        setOffline(es.offline);
+        return true;
+      }
+      const [ls, qs] = await Promise.all([
+        cachedCourse(uid, courseId, "lessons", () =>
           api<Lesson[]>(`/courses/${courseId}/lessons`),
         ),
-        cached(uid, `assessments-${courseId}`, () =>
+        cachedCourse(uid, courseId, "assessments", () =>
           api<AssessmentSummary[]>(`/courses/${courseId}/assessments`),
         ),
         refreshQueue(),
-      ])
-        .then(([ls, qs]) => {
-          if (!active) return;
-          setLessons(ls.data);
-          setAssessments(qs.data);
-          setOffline(ls.offline || qs.offline);
-        })
-        .catch((error: unknown) => {
-          if (!active) return;
-          setLessons((current) => current ?? []);
-          setMessage(errorMessage(error));
-        });
+      ]);
+      if (!isCurrent() || request.current !== id) return false;
+      setData({
+        uid,
+        courseId,
+        revision,
+        lessons: ls.data,
+        assessments: qs.data,
+        enrollment: activeEnrollment,
+      });
+      setOffline(ls.offline || qs.offline || es.offline);
+      return true;
+    } catch (error) {
+      if (isCurrent() && request.current === id) {
+        setData(null);
+        setLoadError(errorMessage(error));
+      }
+      return false;
+    }
+  }, [uid, courseId, student, isCurrent, refreshQueue, setOffline]);
+
+  // Recarrega ao voltar; uma tela da pilha nunca reaproveita dados de um ciclo invalidado.
+  useFocusEffect(
+    useCallback(() => {
+      view.current.focused = true;
+      if (!mutationLock.current) setMutation(null);
+      void load();
       return () => {
-        active = false;
+        view.current.focused = false;
+        request.current++;
+        confirming.current = false;
       };
-    }, [uid, courseId, refreshQueue, setMessage, setOffline]),
+    }, [load]),
   );
 
-  const openLesson = (lessonId: string) =>
-    navigation.navigate("Lesson", { lessonId, courseId, courseTitle: title });
+  async function confirmedCourseOperations(
+    action: string,
+  ): Promise<Operation[] | null> {
+    await synchronize();
+    if (!isCurrent()) return null;
+    // Confirma acesso e conexão sem fallback antes de alterar a matrícula/ciclo.
+    const fresh = await api<Lesson[]>(`/courses/${courseId}/lessons`);
+    if (!isCurrent()) return null;
+    const latest = await pending(uid);
+    if (!isCurrent()) return null;
+    const ids = new Set([...(lessons ?? []), ...fresh].map((item) => item.id));
+    for (const operation of latest) {
+      let belongs = ids.has(operation.lessonId);
+      if (!belongs) {
+        const saved = await readCached<Pick<LessonDetail, "courseId">>(
+          uid, `lesson-${operation.lessonId}`,
+        );
+        if (!isCurrent()) return null;
+        let detail = saved;
+        if (!detail) {
+          try {
+            detail = await api<LessonDetail>(`/lessons/${operation.lessonId}`);
+          } catch {
+            if (!isCurrent()) return null;
+            throw new Error(
+              `Há uma pendência cuja disciplina não pôde ser confirmada. Sincronize as operações pendentes antes de ${action}.`,
+            );
+          }
+          if (!isCurrent()) return null;
+        }
+        belongs = detail.courseId === courseId;
+      }
+      if (belongs)
+        throw new Error(
+          `Esta disciplina ainda tem operações pendentes ou não confirmadas. Sincronize-as com conexão antes de ${action}; a fila foi preservada.`,
+        );
+    }
+    return isCurrent() ? latest : null;
+  }
+
+  async function restart() {
+    if (mutationLock.current || !student || !enrollment || !isCurrent()) return;
+    mutationLock.current = true;
+    setMutation("restart");
+    setLoadError("");
+    setMessage("");
+    let restarted = false;
+    try {
+      const latest = await confirmedCourseOperations("reiniciar");
+      if (!latest) return;
+      const result = await restartCourse(
+        uid,
+        courseId,
+        latest.map((operation) => operation.operationId),
+      );
+      restarted = true;
+      request.current++;
+      if (isCurrent()) setData(null);
+      if (result.cacheError) throw result.cacheError;
+      if (getSession()?.user.id !== uid) return;
+      await refreshOverview();
+      if (!isCurrent()) return;
+      const loaded = await load();
+      if (isCurrent())
+        setMessage(
+          loaded
+            ? "Novo ciclo de estudo iniciado. O histórico foi preservado."
+            : "Novo ciclo iniciado e histórico preservado. Não foi possível recarregar os dados; conecte-se e tente novamente.",
+        );
+    } catch (error) {
+      if (isCurrent()) {
+        const message = errorMessage(error);
+        setLoadError(
+          restarted
+            ? `O novo ciclo foi iniciado, mas não foi possível atualizar os dados. ${message}`
+            : message,
+        );
+      }
+    } finally {
+      mutationLock.current = false;
+      if (isCurrent()) setMutation(null);
+    }
+  }
+
+  function confirmRestart() {
+    if (confirming.current || mutationLock.current || busy || !isCurrent()) return;
+    confirming.current = true;
+    Alert.alert(
+      "Reiniciar disciplina?",
+      "Um novo ciclo de estudo será iniciado e o progresso do ciclo atual será zerado. O histórico de conclusões, notas, tentativas e certificados será preservado. O limite total de tentativas das avaliações não será renovado. É necessário estar conectado e sincronizar as pendências desta disciplina.",
+      [
+        { text: "Cancelar", style: "cancel", onPress: () => { confirming.current = false; } },
+        { text: "Reiniciar", onPress: () => { confirming.current = false; void run(restart); } },
+      ],
+      { cancelable: true, onDismiss: () => { confirming.current = false; } },
+    );
+  }
+
+  async function changeEnrollment(action: "cancel" | "enroll") {
+    if (mutationLock.current || !student || !isCurrent()) return;
+    if (action === "cancel" && !enrollment) return;
+    mutationLock.current = true;
+    setMutation(action);
+    setLoadError("");
+    setMessage("");
+    let confirmed = false;
+    try {
+      let result: { cacheError: unknown };
+      if (action === "cancel") {
+        const latest = await confirmedCourseOperations("cancelar a matrícula");
+        if (!latest) return;
+        result = await cancelCourseEnrollment(
+          uid, courseId, latest.map((operation) => operation.operationId),
+        );
+      } else {
+        result = await enrollCourse(uid, courseId);
+      }
+      confirmed = true;
+      request.current++;
+      if (isCurrent()) setData(null);
+      if (getSession()?.user.id !== uid) return;
+      await refreshOverview();
+      if (!isCurrent()) return;
+      if (action === "cancel") {
+        setMessage(`Matrícula cancelada. Seu progresso, notas, tentativas e certificados foram preservados. Ao se matricular novamente, você retoma o mesmo ciclo e limite de tentativas.${result.cacheError ? " Não foi possível limpar todos os dados locais; mantenha a conexão para atualizar as telas." : ""}`);
+        navigation.replace("Courses");
+      } else {
+        if (result.cacheError) throw result.cacheError;
+        const loaded = await load();
+        if (isCurrent()) setMessage(
+          loaded
+            ? "Matrícula reativada. Você retoma o mesmo ciclo, progresso e limite de tentativas, sem retorno automático às turmas."
+            : "Matrícula reativada no servidor. Não foi possível recarregar a disciplina; conecte-se e tente novamente. Seu ciclo, progresso e limite de tentativas foram mantidos.",
+        );
+      }
+    } catch (error) {
+      if (isCurrent()) setLoadError(
+        `${confirmed ? "A matrícula foi atualizada no servidor, mas não foi possível recarregar os dados. " : ""}${errorMessage(error)}`,
+      );
+    } finally {
+      mutationLock.current = false;
+      if (isCurrent()) setMutation(null);
+    }
+  }
+
+  function confirmCancellation() {
+    if (confirming.current || mutationLock.current || busy || !enrollment || !isCurrent()) return;
+    confirming.current = true;
+    Alert.alert(
+      "Cancelar matrícula?",
+      "Você perderá o acesso ao conteúdo, fórum e turmas desta disciplina. Seu progresso, notas, tentativas e certificados serão preservados. Ao se matricular novamente, você retoma o mesmo ciclo e limite de tentativas, sem voltar automaticamente às turmas. É necessário estar conectado e sincronizar as pendências.",
+      [
+        { text: "Voltar", style: "cancel", onPress: () => { confirming.current = false; } },
+        { text: "Cancelar matrícula", style: "destructive", onPress: () => { confirming.current = false; void run(() => changeEnrollment("cancel")); } },
+      ],
+      { cancelable: true, onDismiss: () => { confirming.current = false; } },
+    );
+  }
+
+  const canAccess = !student || Boolean(enrollment);
+  const openLesson = (lessonId: string) => {
+    if (canAccess && !changing)
+      navigation.navigate("Lesson", { lessonId, courseId, courseTitle: title });
+  };
 
   // Situação = servidor ajustado pela última operação pendente na fila.
   const steps = (lessons ?? []).map((lesson) => {
@@ -266,7 +504,6 @@ export function CourseScreen({ navigation, route }: ScreenProps<"Course">) {
       ...(units.get(step.lesson.moduleId) ?? []),
       step,
     ]);
-  const enrollment = enrollments.find((item) => item.courseId === courseId);
 
   return (
     <ScreenLayout eyebrow="Disciplina">
@@ -291,24 +528,87 @@ export function CourseScreen({ navigation, route }: ScreenProps<"Course">) {
           </Text>
         </View>
       )}
-      {next && (
+      {next && canAccess && (
         <Button
           icon="play"
           title={`Continuar: ${next.lesson.title}`}
           onPress={() => openLesson(next.lesson.id)}
+          disabled={busy || changing}
         />
       )}
+      {student && enrollment && (
+        <Button
+          secondary
+          icon="rotate-ccw"
+          title={mutation === "restart" ? "Reiniciando disciplina..." : "Reiniciar disciplina"}
+          disabled={busy || changing}
+          onPress={confirmRestart}
+        />
+      )}
+      {student && enrollment && (
+        <Button
+          secondary
+          title={mutation === "cancel" ? "Cancelando matrícula..." : "Cancelar matrícula"}
+          disabled={busy || changing}
+          onPress={confirmCancellation}
+        />
+      )}
+      {student && currentData && !enrollment && (
+        <>
+          <Text style={styles.notice}>Sua matrícula não está ativa. Seu histórico e certificados continuam disponíveis em Meu aprendizado e Desempenho.</Text>
+          <Button
+            title={mutation === "enroll" ? "Reativando matrícula..." : "Matricular novamente"}
+            disabled={busy || changing}
+            onPress={() => { void run(() => changeEnrollment("enroll")); }}
+          />
+        </>
+      )}
+      {canAccess && (
+        <>
       <Button
         secondary
         icon="messages-square"
         title="Fórum da disciplina"
         accessibilityLabel={`Fórum da disciplina ${title}`}
+        disabled={busy || changing}
         onPress={() => navigation.navigate("Forum", { courseId, title })}
       />
+      <Button
+        secondary
+        icon="users"
+        title="Turmas da disciplina"
+        accessibilityLabel={`Turmas da disciplina ${title}`}
+        disabled={busy || changing}
+        onPress={() => navigation.navigate("Cohorts", { courseId, title })}
+      />
+        </>
+      )}
+      {loadError && (
+        <>
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={styles.notice}
+          >
+            {loadError}
+          </Text>
+          <Button
+            secondary
+            title="Tentar novamente"
+            disabled={changing}
+            onPress={() => { void load(); }}
+          />
+        </>
+      )}
 
+      {student && !currentData && !loadError && (
+        <Skeleton label="Carregando matrícula e atividades" />
+      )}
+      {canAccess && (
+        <>
       <Heading>Atividades</Heading>
       {lessons === null ? (
-        <Skeleton label="Carregando atividades" />
+        !loadError && <Skeleton label="Carregando atividades" />
       ) : lessons.length === 0 ? (
         <EmptyState icon="list-checks" message="Nenhuma atividade publicada." />
       ) : (
@@ -394,7 +694,7 @@ export function CourseScreen({ navigation, route }: ScreenProps<"Course">) {
           </Text>
           <Button
             secondary
-            disabled={busy || !item.available}
+            disabled={busy || changing || !item.available}
             title={
               item.available
                 ? "Abrir avaliação"
@@ -412,6 +712,8 @@ export function CourseScreen({ navigation, route }: ScreenProps<"Course">) {
           />
         </Card>
       ))}
+        </>
+      )}
     </ScreenLayout>
   );
 }

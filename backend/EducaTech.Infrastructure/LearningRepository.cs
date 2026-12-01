@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace EducaTech.Infrastructure;
 
-public sealed class LearningRepository(Database db) : ILearningRepository
+public sealed class LearningRepository(Database db, IRichTextRenderer richText) : ILearningRepository
 {
     public Task<IReadOnlyList<CourseDto>> Courses(bool includeDrafts, int page, CancellationToken ct, Guid? actor = null) => db.Read<IReadOnlyList<CourseDto>>(async c =>
     {
@@ -67,8 +67,8 @@ public sealed class LearningRepository(Database db) : ILearningRepository
             moduleId = (Guid)(await create.ExecuteScalarAsync(ct))!;
         }
         await using var cmd = Database.Command(c,
-            "INSERT INTO saai.lessons(module_id,title,content,position) VALUES($1,$2,$3,$4) RETURNING id",
-            moduleId, input.Title.Trim(), input.Content.Trim(), input.Position);
+            "INSERT INTO saai.lessons(module_id,title,content,position,content_format) VALUES($1,$2,$3,$4,$5) RETURNING id",
+            moduleId, input.Title.Trim(), ContentText.Normalize(input.Content, input.ContentFormat, 40000, "Conteúdo"), input.Position, input.ContentFormat);
         return (Guid)(await cmd.ExecuteScalarAsync(ct))!;
     }, ct);
 
@@ -78,7 +78,7 @@ public sealed class LearningRepository(Database db) : ILearningRepository
         await using var cmd = Database.Command(c, """
             SELECT l.id,m.id,m.title,l.title,
             CASE WHEN $3 OR saai.fn_lesson_available($1,l.id) THEN l.content ELSE '' END,
-            l.position,p.lesson_id IS NOT NULL,($3 OR saai.fn_lesson_available($1,l.id)),coalesce(e.learning_cycle,1),m.position,m.available_from
+            l.position,p.lesson_id IS NOT NULL,($3 OR saai.fn_lesson_available($1,l.id)),coalesce(e.learning_cycle,1),m.position,m.available_from,l.content_format
             FROM saai.modules m JOIN saai.lessons l ON l.module_id=m.id
             LEFT JOIN saai.enrollments e ON e.course_id=m.course_id AND e.user_id=$1
             LEFT JOIN saai.lesson_progress p ON p.lesson_id=l.id AND p.user_id=$1 AND p.learning_cycle=e.learning_cycle
@@ -86,7 +86,16 @@ public sealed class LearningRepository(Database db) : ILearningRepository
             """, user, course, staff);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         List<LessonDto> result = [];
-        while (await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetBoolean(6), r.GetBoolean(7), r.GetInt32(8), r.GetInt32(9), r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10)));
+        while (await r.ReadAsync(ct))
+        {
+            var content = r.GetString(4);
+            var available = r.GetBoolean(7);
+            var format = r.GetString(11);
+            var html = available && format == "markdown" ? richText.RenderMarkdown(content) : null;
+            result.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), content, format, html,
+                r.GetInt32(5), r.GetBoolean(6), available, r.GetInt32(8), r.GetInt32(9),
+                r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10)));
+        }
         return result;
     }, ct);
 
@@ -111,7 +120,7 @@ public sealed class LearningRepository(Database db) : ILearningRepository
             CASE WHEN $3 OR saai.fn_lesson_available($1,l.id) THEN l.content ELSE '' END,
             l.position,p.lesson_id IS NOT NULL,($3 OR saai.fn_lesson_available($1,l.id)),m.available_from,
             coalesce(e.learning_cycle,1),o.previous_id,o.next_id,
-            CASE WHEN p.lesson_id IS NULL THEN 'not_completed' ELSE saai.fn_undo_blocker($1,l.id) END
+            CASE WHEN p.lesson_id IS NULL THEN 'not_completed' ELSE saai.fn_undo_blocker($1,l.id) END,l.content_format
             FROM ordered o JOIN saai.lessons l ON l.id=o.id JOIN saai.modules m ON m.id=l.module_id
             JOIN saai.courses c ON c.id=m.course_id
             LEFT JOIN saai.enrollments e ON e.course_id=c.id AND e.user_id=$1
@@ -121,8 +130,12 @@ public sealed class LearningRepository(Database db) : ILearningRepository
         await using var r = await cmd.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         var blocker = r.IsDBNull(16) ? null : r.GetString(16);
+        var content = r.GetString(8);
+        var available = r.GetBoolean(11);
+        var format = r.GetString(17);
+        var html = available && format == "markdown" ? richText.RenderMarkdown(content) : null;
         return new LessonDetailDto(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetGuid(4), r.GetString(5), r.GetInt32(6),
-            r.GetString(7), r.GetString(8), r.GetInt32(9), r.GetBoolean(10), r.GetBoolean(11),
+            r.GetString(7), content, format, html, r.GetInt32(9), r.GetBoolean(10), available,
             r.IsDBNull(12) ? null : r.GetFieldValue<DateTimeOffset>(12), r.GetInt32(13),
             r.IsDBNull(14) ? null : r.GetGuid(14), r.IsDBNull(15) ? null : r.GetGuid(15),
             !staff && blocker is null, UndoMessage(blocker));
@@ -141,12 +154,18 @@ public sealed class LearningRepository(Database db) : ILearningRepository
         return await cmd.ExecuteNonQueryAsync(ct);
     }, ct);
 
-    public Task<IReadOnlyList<EnrollmentDto>> Enrollments(Guid user, CancellationToken ct) => db.Read<IReadOnlyList<EnrollmentDto>>(async c =>
+    public Task CancelEnrollment(Guid actor, Guid user, Guid course, CancellationToken ct) => db.Write(actor, async c =>
     {
-        await using var cmd = Database.Command(c, "SELECT id,course_id,course_title,total_lessons,completed_lessons,progress,learning_cycle FROM saai.v_enrollment_progress WHERE user_id=$1 ORDER BY course_title", user);
+        await using var cmd = Database.Command(c, "CALL saai.sp_cancel_enrollment($1,$2,$3)", actor, user, course);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }, ct);
+
+    public Task<IReadOnlyList<EnrollmentDto>> Enrollments(Guid user, bool includeCancelled, CancellationToken ct) => db.Read<IReadOnlyList<EnrollmentDto>>(async c =>
+    {
+        await using var cmd = Database.Command(c, "SELECT id,course_id,course_title,total_lessons,completed_lessons,progress,learning_cycle,cancelled_at FROM saai.v_enrollment_progress WHERE user_id=$1 AND ($2 OR cancelled_at IS NULL) ORDER BY course_title", user, includeCancelled);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         List<EnrollmentDto> result = [];
-        while (await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4), r.GetDecimal(5), r.GetInt32(6)));
+        while (await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4), r.GetDecimal(5), r.GetInt32(6), r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7)));
         return result;
     }, ct);
 
@@ -168,7 +187,7 @@ public sealed class LearningRepository(Database db) : ILearningRepository
         // O desfazer pela Web vale sempre para o ciclo atual; a operação recebe um identificador próprio.
         await using var cycle = Database.Command(c, """
             SELECT e.learning_cycle FROM saai.enrollments e JOIN saai.modules m ON m.course_id=e.course_id
-            JOIN saai.lessons l ON l.module_id=m.id WHERE e.user_id=$1 AND l.id=$2
+            JOIN saai.lessons l ON l.module_id=m.id WHERE e.user_id=$1 AND l.id=$2 AND e.cancelled_at IS NULL
             """, user, lesson);
         if (await cycle.ExecuteScalarAsync(ct) is not int current)
             throw new BusinessException("Atividade indisponível ou matrícula inexistente.", 404);
@@ -180,7 +199,7 @@ public sealed class LearningRepository(Database db) : ILearningRepository
     {
         await using var cmd = Database.Command(c, """
             SELECT EXISTS(SELECT 1 FROM saai.courses c WHERE c.id=$2 AND
-            (($3 AND saai.fn_can_manage_course($1,c.id)) OR (c.published AND EXISTS(SELECT 1 FROM saai.enrollments e WHERE e.course_id=c.id AND e.user_id=$1))))
+            (($3 AND saai.fn_can_manage_course($1,c.id)) OR (c.published AND saai.fn_active_enrollment($1,c.id))))
             """, user, course, staff);
         if (!(bool)(await cmd.ExecuteScalarAsync(ct))!) throw new BusinessException("Curso indisponível ou matrícula inexistente.", 403);
     }
